@@ -40,6 +40,21 @@ On the Pi:
 | Logs | `journalctl -u pmtemp -f` |
 | Restart | `sudo systemctl restart pmtemp` |
 
+## Updating a Pi
+
+Press **Get Latest Software** in the System panel. The Pi fetches the newest version from GitHub (main
+branch), installs it, and restarts PMTemp, and the page reloads itself. Recordings and settings are kept, because they
+live in `~/pmtemp-data`, outside the code. Any recording in progress is stopped and saved first.
+
+The robot network has no internet, so the Pi reaches GitHub through the robot PC: a short SSH hop via
+2.2.2.2 to `ssh.github.com:443`, using a read-only deploy key. It's set up once per Pi with
+`setup-updates.sh` (`key`, then `robot`, add the printed key to the repo's deploy keys, then `test`, then `convert`).
+
+If GitHub can't be reached, use the fallback under the button: download the ZIP from GitHub
+(**Code → Download ZIP**) and upload it on the page.
+
+The Pi's clock is synced from the robot PC's time server with `set-time-source.sh`, run once with sudo.
+
 ## Run locally (simulator and CSV replay)
 
 **Double-click `Simulator.bat`.** It starts PMTemp on this PC and opens http://localhost:8765. Close the
@@ -80,6 +95,6 @@ The defaults (`0.002421`, `-0.00842`) come from the old `config.yaml`.
 
 1. Live data, CSV recording, settings ✔
 2. Heart-monitor view and CSV replay ✔
-3. Recording scheduler on the web page
-4. "Get Latest Software" button (zip upload, then GitHub through the robot PC)
+3. Recording scheduler on the web page ✔
+4. "Get Latest Software" button (GitHub through the robot PC, with zip upload as a fallback) ✔
 5. Solenoid states from ROS1 (PP7) and ROS2 (PP18)
