@@ -33,6 +33,21 @@ def _master_reachable(uri):
         return False
 
 
+def _rospy_present():
+    """Check as the code folder's owner (who runs the listener), not as root:
+    on some Pis rospy is only in that user's ~/.local (pip --user)."""
+    if importlib.util.find_spec("rospy") is not None:
+        return True
+    owner = _as_owner()
+    if not owner:
+        return False
+    try:
+        return subprocess.run(owner + [sys.executable, "-c", "import rospy"],
+                              capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def _local_ip_towards(host):
     """Our address on the network that reaches the ROS master (needed as ROS_IP)."""
     try:
@@ -70,7 +85,7 @@ class Solenoids:
 
     # -- loop --
     def _run(self):
-        rospy_present = importlib.util.find_spec("rospy") is not None
+        rospy_present = _rospy_present()
         while True:
             mode = self.engine.settings.get()["solenoid_source"]
             uri = self.engine.settings.get()["ros1_master"]
