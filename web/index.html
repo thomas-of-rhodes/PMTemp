@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PMTemp</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo">PMTemp</span>
+    <span id="pikpak" class="pikpak">…</span>
+  </div>
+  <div class="pills">
+    <span id="pill-source" class="pill">connecting…</span>
+    <span id="pill-rate" class="pill"></span>
+    <span id="pill-rec" class="pill"></span>
+  </div>
+</header>
+
+<main>
+  <div id="banner" class="banner hidden"></div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Live pressure</h2>
+      <div class="controls">
+        <label>Window
+          <select id="win">
+            <option value="5">5 s</option>
+            <option value="10" selected>10 s</option>
+            <option value="30">30 s</option>
+            <option value="60">60 s</option>
+          </select>
+        </label>
+        <button id="pause" class="ghost" type="button">Pause</button>
+      </div>
+    </div>
+    <div class="chart-wrap"><canvas id="chart"></canvas></div>
+    <div id="legend" class="legend"></div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Record</h2>
+      <div class="row">
+        <label>Length <input id="rec-min" type="number" min="0.1" max="240" step="0.5"> min</label>
+        <button id="rec-start" type="button">Start recording</button>
+        <button id="rec-stop" class="danger hidden" type="button">Stop</button>
+      </div>
+      <div class="progress"><div id="rec-bar"></div></div>
+      <p id="rec-msg" class="muted"></p>
+    </section>
+
+    <section class="card">
+      <h2>System</h2>
+      <dl id="sys" class="sys"></dl>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Recordings</h2>
+      <span id="rec-count" class="muted"></span>
+    </div>
+    <div class="table-wrap">
+      <table id="recs">
+        <thead><tr><th>File</th><th class="num">Size</th><th>Saved</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <details id="settings">
+      <summary><h2>Settings</h2></summary>
+      <form id="settings-form" autocomplete="off">
+        <div class="fields">
+          <label>PikPak name <input name="pikpak_name" type="text" maxlength="40"></label>
+          <label>Sample rate (Hz) <input name="sample_rate_hz" type="number" min="1" max="1000" step="1"></label>
+          <label>ADC data rate (SPS)
+            <select name="adc_rate_sps">
+              <option>400</option><option>1200</option><option>2400</option><option>4800</option>
+              <option>7200</option><option>14400</option><option>19200</option><option>38400</option>
+            </select>
+          </label>
+          <label>ADC source
+            <select name="adc_mode">
+              <option value="auto">Auto</option>
+              <option value="hardware">AD HAT</option>
+              <option value="simulate">Simulator</option>
+            </select>
+          </label>
+          <label>Vref (V) <input name="vref" type="number" step="0.001"></label>
+          <label>Sensor supply (V) <input name="vs" type="number" step="0.001"></label>
+          <label>Default recording (min) <input name="record_minutes" type="number" step="0.5" min="0.1"></label>
+          <label>Keep recordings (days) <input name="retention_days" type="number" min="1" step="1"></label>
+          <label>Min free space (MB) <input name="min_free_mb" type="number" min="0" step="50"></label>
+          <label>Solenoid source
+            <select name="solenoid_source">
+              <option value="none">None (pressure only)</option>
+              <option value="ros1">ROS1 (coming soon)</option>
+              <option value="ros2">ROS2 (coming soon)</option>
+            </select>
+          </label>
+          <label>Web port <input name="http_port" type="number" min="1" max="65535"></label>
+        </div>
+        <h3>Channels</h3>
+        <div class="table-wrap">
+          <table id="chan-table">
+            <thead><tr><th>Input</th><th>On</th><th>Name</th><th class="num">Slope</th><th class="num">Intercept</th><th class="num">Offset kPa</th><th class="num">Now kPa</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="muted small">Pressure (kPa) = ((V / supply) − intercept) / slope + offset. Changing channels or rates restarts the ADC and stops any recording in progress.</p>
+        <div class="row">
+          <button type="submit">Save settings</button>
+          <span id="settings-msg" class="muted"></span>
+        </div>
+      </form>
+    </details>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

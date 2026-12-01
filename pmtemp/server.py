@@ -1,0 +1,180 @@
+"""Web server: the dashboard page, a JSON API and a live Server-Sent Events stream.
+Standard library only (http.server)."""
+import json
+import os
+import queue
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote, urlparse
+
+from .recorder import safe_path
+from .settings import ROOT
+
+WEB_DIR = os.path.join(ROOT, "web")
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+         ".ico": "image/x-icon"}
+STREAM_HISTORY_S = 65   # seconds of history sent to a newly connected page
+STREAM_BATCH_S = 0.04   # ~25 updates per second
+
+
+def make_handler(engine):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "PMTemp"
+
+        def log_message(self, fmt, *args):
+            pass  # keep the journal quiet; errors are printed where they happen
+
+        # -- helpers --
+        def _send(self, code, body, ctype, extra=None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, code=200):
+            self._send(code, json.dumps(obj).encode(), "application/json")
+
+        def _error(self, code, message):
+            self._json({"error": message}, code)
+
+        def _body(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length else b"{}"
+            return json.loads(raw or b"{}")
+
+        def _file(self, path, ctype=None, download_name=None):
+            with open(path, "rb") as f:
+                body = f.read()
+            extra = {}
+            if download_name:
+                extra["Content-Disposition"] = f'attachment; filename="{download_name}"'
+            ctype = ctype or TYPES.get(os.path.splitext(path)[1], "application/octet-stream")
+            self._send(200, body, ctype, extra)
+
+        # -- routes --
+        def do_GET(self):
+            path = urlparse(self.path).path
+            try:
+                if path in ("/", "/index.html"):
+                    self._file(os.path.join(WEB_DIR, "index.html"))
+                elif path.startswith("/static/"):
+                    name = path[len("/static/"):]
+                    if name in os.listdir(WEB_DIR):
+                        self._file(os.path.join(WEB_DIR, name))
+                    else:
+                        self._error(404, "Not found")
+                elif path == "/api/status":
+                    self._json(engine.status())
+                elif path == "/api/settings":
+                    self._json(engine.settings.get())
+                elif path == "/api/recordings":
+                    self._json(engine.recorder.list())
+                elif path.startswith("/recordings/"):
+                    name = unquote(path[len("/recordings/"):])
+                    file_path = safe_path(name)
+                    if not os.path.isfile(file_path):
+                        return self._error(404, "No such recording")
+                    self._file(file_path, "text/csv", download_name=name)
+                elif path == "/api/stream":
+                    self._stream()
+                else:
+                    self._error(404, "Not found")
+            except ValueError as e:
+                self._error(400, str(e))
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+
+        def do_POST(self):
+            path = urlparse(self.path).path
+            try:
+                body = self._body()
+                if path == "/api/settings":
+                    self._json(engine.update_settings(body))
+                elif path == "/api/record/start":
+                    minutes = body.get("minutes") or engine.settings.get()["record_minutes"]
+                    minutes = float(minutes)
+                    if not 0.05 <= minutes <= 240:
+                        raise ValueError("Recording length must be between 0.05 and 240 minutes")
+                    self._json({"name": engine.recorder.start(minutes, "manual")})
+                elif path == "/api/record/stop":
+                    engine.recorder.stop("stopped from web page")
+                    self._json({"ok": True})
+                elif path == "/api/recordings/delete":
+                    engine.recorder.delete(body.get("name"))
+                    self._json({"ok": True})
+                else:
+                    self._error(404, "Not found")
+            except (ValueError, json.JSONDecodeError) as e:
+                self._error(400, str(e))
+            except RuntimeError as e:
+                self._error(409, str(e))
+            except FileNotFoundError:
+                self._error(404, "No such recording")
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+
+        def _event(self, name, data):
+            self.wfile.write(f"event: {name}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode())
+            self.wfile.flush()
+
+        @staticmethod
+        def _rows(samples):
+            return [[round(t, 3), *p, v, e] for (t, p, v, e) in samples]
+
+        def _stream(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            sampler = engine.sampler
+            sub = sampler.subscribe()
+            gen = None
+            try:
+                while True:
+                    if sampler.gen != gen:
+                        gen = sampler.gen
+                        self._event("config", {"channels": [c["name"] for c in sampler.channels],
+                                               "simulated": sampler.simulated})
+                        self._event("data", {"rows": self._rows(sampler.snapshot(STREAM_HISTORY_S))})
+                        while not sub.q.empty():  # already covered by the snapshot
+                            sub.q.get_nowait()
+                    try:
+                        batch = [sub.q.get(timeout=1.0)]
+                    except queue.Empty:
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                        continue
+                    while len(batch) < 2000:
+                        try:
+                            batch.append(sub.q.get_nowait())
+                        except queue.Empty:
+                            break
+                    self._event("data", {"rows": self._rows(batch)})
+                    time.sleep(STREAM_BATCH_S)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                pass
+            finally:
+                sampler.unsubscribe(sub)
+
+    return Handler
+
+
+def serve(engine, port):
+    handler = make_handler(engine)
+    try:
+        httpd = ThreadingHTTPServer(("0.0.0.0", port), handler)
+    except OSError as e:
+        if port == 8080:
+            raise
+        print(f"[server] port {port} unavailable ({e}); falling back to 8080")
+        port = 8080
+        httpd = ThreadingHTTPServer(("0.0.0.0", port), handler)
+    httpd.daemon_threads = True
+    print(f"[server] PMTemp listening on http://0.0.0.0:{port}/")
+    httpd.serve_forever()

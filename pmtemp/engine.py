@@ -1,0 +1,86 @@
+"""Ties settings, sampler and recorder together."""
+import os
+import shutil
+import subprocess
+import threading
+import time
+
+from .recorder import Recorder, recordings_dir
+from .sampler import Sampler
+from .settings import ROOT, Settings
+
+# Settings that need the ADC re-opened (and any recording stopped) when changed.
+RESTART_KEYS = ("channels", "sample_rate_hz", "adc_mode", "adc_rate_sps", "vref", "vs")
+
+
+def _git(*args):
+    try:
+        out = subprocess.run(["git", "-C", ROOT, *args], capture_output=True, text=True, timeout=5)
+        return out.stdout.strip() if out.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def read_version():
+    commit = _git("rev-parse", "--short", "HEAD")
+    if not commit:
+        # Copies deployed with deploy.ps1 have no .git, just a VERSION file.
+        try:
+            with open(os.path.join(ROOT, "VERSION")) as f:
+                parts = f.read().split(maxsplit=1)
+            return {"commit": parts[0], "date": parts[1].strip() if len(parts) > 1 else None}
+        except (OSError, IndexError):
+            return {"commit": "dev", "date": None}
+    return {"commit": commit, "date": _git("log", "-1", "--format=%cd", "--date=format:%Y-%m-%d %H:%M")}
+
+
+class Engine:
+    def __init__(self):
+        self.settings = Settings()
+        self.recorder = Recorder(self)
+        self.sampler = Sampler(self)
+        self.started = time.time()
+        self.version = read_version()
+
+    def start(self):
+        self.sampler.start()
+        threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
+
+    def _housekeeping(self):
+        while True:
+            try:
+                cfg = self.settings.get()
+                self.recorder.cleanup(cfg["retention_days"], cfg["min_free_mb"])
+            except Exception as e:
+                print(f"[housekeeping] {e}")
+            time.sleep(3600)
+
+    def update_settings(self, patch):
+        old, new = self.settings.update(patch)
+        if any(old[k] != new[k] for k in RESTART_KEYS):
+            self.recorder.stop("settings changed")
+            self.sampler.reconfigure()
+        return new
+
+    def status(self):
+        cfg = self.settings.get()
+        s = self.sampler
+        disk = shutil.disk_usage(recordings_dir())
+        return {
+            "pikpak": cfg["pikpak_name"],
+            "version": self.version,
+            "uptime_s": time.time() - self.started,
+            "time": time.time(),
+            "adc": {
+                "mode": s.mode,
+                "simulated": s.simulated,
+                "error": s.error,
+                "rate_target": s.rate_target,
+                "rate_actual": round(s.rate_actual, 1),
+                "overruns": s.overruns,
+                "channels": [c["name"] for c in s.channels],
+            },
+            "solenoid_source": cfg["solenoid_source"],
+            "recording": self.recorder.status(),
+            "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6)},
+        }
