@@ -75,9 +75,16 @@ class Engine:
     def status(self):
         cfg = self.settings.get()
         s = self.sampler
-        disk = shutil.disk_usage(recordings_dir())
+        rec_dir = recordings_dir()
+        disk = shutil.disk_usage(rec_dir)
+        rec_bytes, rec_files = 0, 0
+        for entry in os.scandir(rec_dir):
+            if entry.is_file():
+                rec_bytes += entry.stat().st_size
+                rec_files += entry.name.endswith(".csv")
         return {
             "pikpak": cfg["pikpak_name"],
+            "retention_days": cfg["retention_days"],
             "version": dict(self.version, git=self.updater.is_git()),
             "uptime_s": time.time() - self.started,
             "time": time.time(),
@@ -96,5 +103,7 @@ class Engine:
             "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa")},
             "recording": self.recorder.status(),
             "schedule": self.scheduler.status(),
-            "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6)},
+            "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6),
+                     "used_mb": round(disk.used / 1e6), "recordings_mb": round(rec_bytes / 1e6, 1),
+                     "recordings_files": rec_files},
         }

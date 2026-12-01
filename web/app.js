@@ -434,6 +434,7 @@ async function pollStatus() {
     }
 
     showSchedule(st);
+    drawDisk(st.disk);
     if (rec.continuous) setPill("#pill-rec", rec.active ? `● REC ${fmtDuration(rec.elapsed_s)} + continuous` : "● REC continuous", "rec");
 
     const v = st.version;
@@ -445,7 +446,6 @@ async function pollStatus() {
       ["Channels", a.channels.join(", ") || "none enabled"],
       ["Sample rate", `${a.rate_actual} Hz actual, ${a.rate_target} Hz set` + (a.overruns ? `, ${a.overruns} overruns` : "")],
       ["Solenoids", st.solenoid_source === "none" ? "not connected (pressure only)" : `${st.solenoid_source} (coming soon)`],
-      ["Disk free", `${(st.disk.free_mb / 1000).toFixed(1)} GB of ${(st.disk.total_mb / 1000).toFixed(1)} GB`],
       ["Up for", fmtDuration(st.uptime_s)],
     ];
     $("#sys").innerHTML = "";
@@ -748,6 +748,79 @@ $("#replay-upload").onchange = async (e) => {
   }
   e.target.value = "";
 };
+
+// ---------------------------------------------------------------- disk pie
+function fmtMB(mb) {
+  if (mb >= 1000) return `${(mb / 1000).toFixed(mb >= 10000 ? 0 : 1)} GB`;
+  if (mb >= 1) return `${mb.toFixed(0)} MB`;
+  return `${Math.max(0, mb * 1000).toFixed(0)} kB`;
+}
+
+let diskSig = null;
+
+function drawDisk(d) {
+  const rec = Math.max(0, d.recordings_mb);
+  const other = Math.max(0, d.used_mb - rec);
+  const free = Math.max(0, d.free_mb);
+  const whole = rec + other + free || 1;
+  const sig = [Math.round(rec), Math.round(other / 100), Math.round(free / 100)].join();
+  if (sig === diskSig) return;
+  diskSig = sig;
+
+  const slices = [
+    { label: "PMTemp recordings", mb: rec, color: cssVar("--accent"),
+      note: `${d.recordings_files} file${d.recordings_files === 1 ? "" : "s"}` },
+    { label: "Other files on the Pi", mb: other, color: "#5d6b7c" },
+    { label: "Free", mb: free, color: cssVar("--line") },
+  ];
+  // Angles; a non-empty recordings slice gets at least 4° so it stays visible.
+  const MIN = (4 / 360) * Math.PI * 2;
+  let angles = slices.map((s) => (s.mb / whole) * Math.PI * 2);
+  if (rec > 0 && angles[0] < MIN) { angles[1] -= MIN - angles[0]; angles[0] = MIN; }
+
+  const svg = $("#disk-pie");
+  const cx = 60, cy = 60, R = 56, r = 34;
+  const pt = (rad, a) => [cx + rad * Math.sin(a), cy - rad * Math.cos(a)];
+  let a0 = 0, html = "";
+  slices.forEach((s, i) => {
+    const a1 = a0 + angles[i];
+    if (angles[i] <= 0) return;
+    const big = angles[i] > Math.PI ? 1 : 0;
+    const full = angles[i] >= Math.PI * 2 - 1e-6;
+    const end = full ? a1 - 1e-4 : a1;
+    const [x0, y0] = pt(R, a0), [x1, y1] = pt(R, end), [x2, y2] = pt(r, end), [x3, y3] = pt(r, a0);
+    const pct = ((s.mb / whole) * 100).toFixed(s.mb / whole < 0.01 ? 2 : 0);
+    html += `<path d="M${x0},${y0} A${R},${R} 0 ${big} 1 ${x1},${y1} L${x2},${y2} A${r},${r} 0 ${big} 0 ${x3},${y3} Z"
+      fill="${s.color}"><title>${s.label}: ${fmtMB(s.mb)} (${pct}%)</title></path>`;
+    a0 = a1;
+  });
+  const freePct = Math.round((free / whole) * 100);
+  html += `<text x="60" y="58" text-anchor="middle" font-size="20" font-weight="600" fill="${cssVar("--text")}">${freePct}%</text>
+    <text x="60" y="74" text-anchor="middle" font-size="11" fill="${cssVar("--muted")}">free</text>`;
+  svg.innerHTML = html;
+
+  const ul = $("#disk-legend");
+  ul.innerHTML = "";
+  for (const s of slices) {
+    const li = document.createElement("li");
+    li.innerHTML = `<span class="sw" style="background:${s.color}"></span><span></span><span class="v"></span>`;
+    li.children[1].textContent = s.label;
+    li.children[2].textContent = fmtMB(s.mb);
+    ul.appendChild(li);
+    if (s.note) {
+      const n = document.createElement("li");
+      n.className = "note";
+      n.innerHTML = `<span class="sw"></span>`;
+      n.append(s.note + ", kept " + (lastStatus && lastStatus.retention_days ? lastStatus.retention_days : 30) + " days");
+      ul.appendChild(n);
+    }
+  }
+  const total = document.createElement("li");
+  total.className = "note";
+  total.innerHTML = `<span class="sw"></span>`;
+  total.append(`Card size ${fmtMB(d.total_mb)}`);
+  ul.appendChild(total);
+}
 
 // ---------------------------------------------------------------- software update
 
