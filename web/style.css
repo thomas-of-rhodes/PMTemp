@@ -121,6 +121,8 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid
 th { color: var(--muted); font-weight: 500; font-size: 12px; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 #recs a { color: var(--text); text-decoration: none; }
+#recs td.thumb { padding: 3px 8px; width: 100%; min-width: 240px; }
+#recs td.thumb img { display: block; width: 100%; max-width: 600px; height: 30px; border-radius: 3px; border: 1px solid var(--grid); }
 #recs a:hover { color: var(--accent); text-decoration: underline; }
 #chan-table input[type=text] { width: 140px; }
 #chan-table input[type=number] { width: 100px; text-align: right; }

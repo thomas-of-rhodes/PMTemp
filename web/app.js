@@ -486,14 +486,19 @@ function fmtSize(b) {
   return b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`;
 }
 
+let recsSignature = null;
+
 async function loadRecordings() {
   try {
     const list = await (await fetch("/api/recordings")).json();
+    const sig = JSON.stringify(list.map((f) => [f.name, f.size, f.active]));
+    if (sig === recsSignature) return;  // unchanged: don't reload the previews
+    recsSignature = sig;
     const tb = $("#recs tbody");
     tb.innerHTML = "";
     $("#rec-count").textContent = `${list.length} file${list.length === 1 ? "" : "s"}`;
     if (!list.length) {
-      tb.innerHTML = `<tr><td colspan="4" class="muted">No recordings yet</td></tr>`;
+      tb.innerHTML = `<tr><td colspan="5" class="muted">No recordings yet</td></tr>`;
       return;
     }
     for (const f of list) {
@@ -504,6 +509,19 @@ async function loadRecordings() {
       a.textContent = f.name;
       name.appendChild(a);
       if (f.active) name.append(" (recording…)");
+      const prev = document.createElement("td");
+      prev.className = "thumb";
+      if (!f.active) {
+        const img = document.createElement("img");
+        img.loading = "lazy";
+        img.alt = "";
+        img.src = `/thumb/${encodeURIComponent(f.name)}?v=${Math.round(f.mtime)}`;
+        img.onerror = () => img.remove();
+        const link = document.createElement("a");
+        link.href = a.href;
+        link.appendChild(img);
+        prev.appendChild(link);
+      }
       const size = document.createElement("td"); size.className = "num"; size.textContent = fmtSize(f.size);
       const when = document.createElement("td"); when.textContent = new Date(f.mtime * 1000).toLocaleString();
       const act = document.createElement("td");
@@ -513,11 +531,12 @@ async function loadRecordings() {
         del.onclick = async () => {
           if (!confirm(`Delete ${f.name}? This can't be undone.`)) return;
           try { await post("/api/recordings/delete", { name: f.name }); } catch (e) { alert(e.message); }
+          recsSignature = null;
           loadRecordings();
         };
         act.appendChild(del);
       }
-      tr.append(name, size, when, act);
+      tr.append(name, prev, size, when, act);
       tb.appendChild(tr);
     }
   } catch (e) { /* status pill already shows connectivity */ }

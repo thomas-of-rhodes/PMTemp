@@ -16,6 +16,7 @@ import time
 from datetime import datetime
 
 from .settings import data_dir
+from .thumb import make_thumb, thumb_path
 
 FILE_RE = re.compile(r"^[\w.\-]+\.csv$")
 PREROLL_S = 5.0         # ambient kept before the pick that opens a continuous file
@@ -32,6 +33,13 @@ def safe_path(name):
     if not FILE_RE.match(name or ""):
         raise ValueError("Bad file name")
     return os.path.join(recordings_dir(), name)
+
+
+def _remove_thumb(csv_path):
+    try:
+        os.remove(thumb_path(csv_path))
+    except OSError:
+        pass
 
 
 class Recording:
@@ -191,8 +199,27 @@ class Recorder:
             self.last = {"name": rec.name, "rows": rec.rows, "why": why, "at": time.time()}
         print(f"[recorder] {rec.name} {why}, {rec.rows} rows")
         cfg = self.engine.settings.get()
-        threading.Thread(target=self.cleanup, args=(cfg["retention_days"], cfg["min_free_mb"]),
-                         daemon=True).start()
+        path = os.path.join(recordings_dir(), rec.name)
+
+        def after():  # off the sampler thread: draw the thumbnail, then tidy old files
+            try:
+                make_thumb(path)
+            except Exception as e:
+                print(f"[recorder] thumbnail for {rec.name} failed: {e}")
+            self.cleanup(cfg["retention_days"], cfg["min_free_mb"])
+        threading.Thread(target=after, daemon=True).start()
+
+    def thumbnail(self, name):
+        """Path of the SVG thumbnail for a finished recording, drawing it if needed."""
+        path = safe_path(name)
+        if not os.path.isfile(path):
+            raise FileNotFoundError(name)
+        if name in self.active_names():
+            return None
+        svg = thumb_path(path)
+        if not os.path.isfile(svg) or os.path.getmtime(svg) < os.path.getmtime(path):
+            svg = make_thumb(path)
+        return svg
 
     # -- info --
     def status(self):
@@ -224,6 +251,7 @@ class Recorder:
         if name in self.active_names():
             raise RuntimeError("That recording is still in progress")
         os.remove(path)
+        _remove_thumb(path)
 
     def cleanup(self, retention_days, min_free_mb):
         """Delete recordings older than retention_days, then oldest-first while
@@ -246,6 +274,7 @@ class Recorder:
     def _remove(self, name, deleted):
         try:
             os.remove(safe_path(name))
+            _remove_thumb(safe_path(name))
             deleted.append(name)
         except OSError as e:
             print(f"[recorder] could not delete {name}: {e}")

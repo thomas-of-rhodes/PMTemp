@@ -79,6 +79,11 @@ def make_handler(engine):
                 elif path == "/api/replay-files":
                     names = sorted(n for n in os.listdir(replay_dir()) if FILE_RE.match(n))
                     self._json(names)
+                elif path.startswith("/thumb/"):
+                    svg = engine.recorder.thumbnail(unquote(path[len("/thumb/"):]))
+                    if not svg:
+                        return self._error(404, "No thumbnail yet")
+                    self._file(svg, "image/svg+xml")
                 elif path.startswith("/recordings/"):
                     name = unquote(path[len("/recordings/"):])
                     file_path = safe_path(name)
@@ -91,6 +96,8 @@ def make_handler(engine):
                     self._error(404, "Not found")
             except ValueError as e:
                 self._error(400, str(e))
+            except FileNotFoundError:
+                self._error(404, "Not found")
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
 
