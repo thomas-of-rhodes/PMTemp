@@ -6,6 +6,12 @@ Two kinds can run at once:
   pick (with a few seconds of ambient before it), rolls over every split_min
   while picking continues, and closes after idle_min with no picks. Files are
   named continuous_<time>.csv.
+
+When the SKU being picked is known (from ROS1), it goes in the file name,
+e.g. continuous_<time>__TE_regal_tomatoes_18_triplepick_ALDI_fulltray.csv, and
+in a last "sku" column (filled on the first row only, to keep files small).
+A SKU change closes the file and carries on in a new one, so each file holds
+one SKU.
 """
 import csv
 import os
@@ -19,6 +25,7 @@ from .settings import data_dir
 from .thumb import make_thumb, thumb_path
 
 FILE_RE = re.compile(r"^[\w.\-]+\.csv$")
+SKU_IN_NAME_RE = re.compile(r"__([\w.\-]+)\.csv$")
 PREROLL_S = 5.0         # ambient kept before the pick that opens a continuous file
 ROLLOVER_IDLE_S = 60.0  # at a file split, only start the next file if a pick happened this recently
 
@@ -35,6 +42,15 @@ def safe_path(name):
     return os.path.join(recordings_dir(), name)
 
 
+def _sku_for_name(sku):
+    return re.sub(r"[^\w.\-]+", "_", sku).strip("_.-")[:80] if sku else ""
+
+
+def sku_from_name(name):
+    m = SKU_IN_NAME_RE.search(name)
+    return m.group(1) if m else None
+
+
 def _remove_thumb(csv_path):
     try:
         os.remove(thumb_path(csv_path))
@@ -43,16 +59,18 @@ def _remove_thumb(csv_path):
 
 
 class Recording:
-    def __init__(self, kind, names, minutes, reason, simulated, start=None):
+    def __init__(self, kind, names, minutes, reason, simulated, start=None, sku=None):
         self.start = start or time.time()
         now = datetime.fromtimestamp(self.start)
         prefix = "continuous" if kind == "continuous" else "episode"
-        name = f"{prefix}_{now:%Y-%m-%d_%H-%M-%S}.csv"
+        stem = f"{prefix}_{now:%Y-%m-%d_%H-%M-%S}"
+        tag = f"__{_sku_for_name(sku)}" if _sku_for_name(sku) else ""
+        name = f"{stem}{tag}.csv"
         n = 2
         while os.path.exists(os.path.join(recordings_dir(), name)):
-            name = f"{prefix}_{now:%Y-%m-%d_%H-%M-%S}_{n}.csv"
+            name = f"{stem}_{n}{tag}.csv"
             n += 1
-        self.kind, self.name, self.reason = kind, name, reason
+        self.kind, self.name, self.reason, self.sku = kind, name, reason, sku
         self.duration = float(minutes) * 60
         self.rows = 0
         self.nch = len(names)
@@ -60,7 +78,7 @@ class Recording:
         self.file = open(os.path.join(recordings_dir(), name), "w", newline="")
         self.writer = csv.writer(self.file)
         self.writer.writerow(["timestamp", "human_time", "reading_number", *names,
-                              "solenoid_vacuum", "solenoid_eject"])
+                              "solenoid_vacuum", "solenoid_eject", "sku"])
 
     def write(self, sample):
         t, pressures, vac, eject, _pick = sample
@@ -70,10 +88,11 @@ class Recording:
             datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
             self.rows, *pressures,
             "" if vac is None else vac, "" if eject is None else eject,
+            (self.sku or "") if self.rows == 1 else "",
         ])
 
     def info(self):
-        return {"name": self.name, "rows": self.rows, "reason": self.reason,
+        return {"name": self.name, "rows": self.rows, "reason": self.reason, "sku": self.sku,
                 "elapsed_s": time.time() - self.start, "duration_s": self.duration,
                 "simulated": self.simulated}
 
@@ -97,7 +116,7 @@ class Recorder:
         if not channels:
             raise RuntimeError("No channels are enabled")
         rec = Recording(kind, [c["name"] for c in channels], minutes, reason,
-                        self.engine.sampler.simulated, start)
+                        self.engine.sampler.simulated, start, self._sku())
         print(f"[recorder] started {rec.name} ({minutes} min, {reason})")
         return rec
 
@@ -134,6 +153,10 @@ class Recorder:
                 if getattr(self, kind):
                     self._finish(kind, why)
 
+    def _sku(self):
+        sol = getattr(self.engine, "solenoids", None)
+        return sol.sku if sol is not None else None
+
     # -- per sample (sampler thread) --
     def on_sample(self, sample):
         t, picked = sample[0], sample[4]
@@ -141,9 +164,18 @@ class Recorder:
             self.last_pick_t = t
         if self.episode is None and self.continuous is None and not (self.cont_enabled and picked):
             return
+        sku = self._sku()
         with self.lock:
             # Episode (manual / scheduled)
             rec = self.episode
+            if rec is not None and sku and sku != rec.sku:
+                # New SKU: carry on in a new file for the rest of the episode
+                left_min = (rec.duration - (t - rec.start)) / 60
+                self._finish("episode", f"SKU changed to {sku}")
+                if left_min * 60 >= 1:
+                    self.episode = rec = self._new("episode", left_min, rec.reason, start=t)
+                else:
+                    rec = None
             if rec is not None:
                 if len(sample[1]) != rec.nch:
                     self._finish("episode", "channels changed")
@@ -165,8 +197,15 @@ class Recorder:
             if len(sample[1]) != rec.nch:
                 self._finish("continuous", "channels changed")
                 return
-            rec.write(sample)
             idle = t - (self.last_pick_t or rec.start)
+            if sku and sku != rec.sku:
+                self._finish("continuous", f"SKU changed to {sku}")
+                if idle < ROLLOVER_IDLE_S:  # still picking: straight on in a new file
+                    self._open_continuous(t, preroll=False)
+                rec = self.continuous
+                if rec is None:  # not picking: the next pick opens the new file
+                    return
+            rec.write(sample)
             if idle >= self.cont_idle_min * 60:
                 self._finish("continuous", f"no picks for {self.cont_idle_min:g} min")
             elif t - rec.start >= rec.duration:
@@ -242,7 +281,7 @@ class Recorder:
             if entry.is_file() and FILE_RE.match(entry.name):
                 st = entry.stat()
                 items.append({"name": entry.name, "size": st.st_size, "mtime": st.st_mtime,
-                              "active": entry.name in active})
+                              "active": entry.name in active, "sku": sku_from_name(entry.name)})
         items.sort(key=lambda x: x["mtime"], reverse=True)
         return items
 

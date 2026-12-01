@@ -202,8 +202,8 @@ class ReplayADC:
             rows = [r for r in reader if r and len(r) == len(header)]
         pcols = [i for i, h in enumerate(header) if h.strip().lower().startswith("pressure")]
         if not pcols:  # PMTemp files use custom channel names: take the columns between
-            pcols = [i for i, h in enumerate(header)  # reading_number and the solenoids
-                     if i >= 3 and not h.startswith("solenoid")]
+            pcols = [i for i, h in enumerate(header)  # reading_number and the solenoids/sku
+                     if i >= 3 and not h.startswith("solenoid") and h != "sku"]
         if not pcols or len(rows) < 2:
             raise ValueError(f"{os.path.basename(path)} has no pressure data")
         vi = header.index("solenoid_vacuum") if "solenoid_vacuum" in header else None

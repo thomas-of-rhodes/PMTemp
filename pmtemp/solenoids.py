@@ -66,6 +66,9 @@ class Solenoids:
         self.lock = threading.Lock()
         self.vac = None
         self.eject = None
+        # SKU being picked, from ROS1. Kept when the link drops (the product
+        # doesn't change because we lost sight of it); None until first heard.
+        self.sku = None
         self.status = "starting"
         self.connected = False
         self.last_msg = None
@@ -80,7 +83,7 @@ class Solenoids:
         return self.vac, self.eject
 
     def info(self):
-        return {"status": self.status, "connected": self.connected,
+        return {"status": self.status, "connected": self.connected, "sku": self.sku,
                 "last_msg_age_s": (time.time() - self.last_msg) if self.last_msg else None}
 
     # -- loop --
@@ -132,6 +135,13 @@ class Solenoids:
                     self.status = "ROS1 connected, waiting for solenoid messages"
                 elif msg["status"] != "alive":
                     self.status = f"ROS1: {msg['status']}"
+                continue
+            if "sku" in msg:
+                if msg["sku"] != self.sku:
+                    print(f"[solenoids] SKU: {msg['sku']}")
+                self.sku = msg["sku"]
+                continue
+            if "pin" not in msg:
                 continue
             with self.lock:
                 # First message: both solenoids become known (assume the other is off).

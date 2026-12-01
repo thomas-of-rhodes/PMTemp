@@ -446,6 +446,7 @@ async function pollStatus() {
       ["Channels", a.channels.join(", ") || "none enabled"],
       ["Sample rate", `${a.rate_actual} Hz actual, ${a.rate_target} Hz set` + (a.overruns ? `, ${a.overruns} overruns` : "")],
       ["Solenoids", a.simulated ? "from the simulator / replay file" : st.solenoids.status],
+      ["SKU", st.solenoids.sku || "unknown (not heard from ROS1 yet)"],
       ["Up for", fmtDuration(st.uptime_s)],
     ];
     $("#sys").innerHTML = "";
