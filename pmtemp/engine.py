@@ -8,6 +8,7 @@ import time
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
 from .scheduler import Scheduler
+from .updater import Updater
 from .settings import ROOT, Settings
 
 # Settings that need the ADC re-opened (and any recording stopped) when changed.
@@ -24,15 +25,17 @@ def _git(*args):
 
 
 def read_version():
+    # A VERSION file is written by copy/zip installs and removed by git updates,
+    # so when present it is the most accurate label.
+    try:
+        with open(os.path.join(ROOT, "VERSION")) as f:
+            parts = f.read().split(maxsplit=1)
+        return {"commit": parts[0], "date": parts[1].strip() if len(parts) > 1 else None}
+    except (OSError, IndexError):
+        pass
     commit = _git("rev-parse", "--short", "HEAD")
     if not commit:
-        # Copies deployed with deploy.ps1 have no .git, just a VERSION file.
-        try:
-            with open(os.path.join(ROOT, "VERSION")) as f:
-                parts = f.read().split(maxsplit=1)
-            return {"commit": parts[0], "date": parts[1].strip() if len(parts) > 1 else None}
-        except (OSError, IndexError):
-            return {"commit": "dev", "date": None}
+        return {"commit": "dev", "date": None}
     return {"commit": commit, "date": _git("log", "-1", "--format=%cd", "--date=format:%Y-%m-%d %H:%M")}
 
 
@@ -42,6 +45,7 @@ class Engine:
         self.recorder = Recorder(self)
         self.sampler = Sampler(self)
         self.scheduler = Scheduler(self)
+        self.updater = Updater(self)
         self.started = time.time()
         self.version = read_version()
 
@@ -74,7 +78,7 @@ class Engine:
         disk = shutil.disk_usage(recordings_dir())
         return {
             "pikpak": cfg["pikpak_name"],
-            "version": self.version,
+            "version": dict(self.version, git=self.updater.is_git()),
             "uptime_s": time.time() - self.started,
             "time": time.time(),
             "adc": {

@@ -16,6 +16,7 @@ let viewCfg = { sweep_s: 2.5, history_pct: 15, echoes: 10 };
 let view = pref("view", "heart");
 let layout = pref("layout", "overlay");
 let settingsLoaded = false;
+let lastStatus = null;
 
 function pref(key, fallback) {
   try { return localStorage.getItem("pmtemp." + key) || fallback; } catch (e) { return fallback; }
@@ -383,6 +384,7 @@ function fmtDuration(s) {
 async function pollStatus() {
   try {
     const st = await (await fetch("/api/status")).json();
+    lastStatus = st;
     $("#pikpak").textContent = st.pikpak;
     document.title = `PMTemp · ${st.pikpak}`;
     viewCfg = st.view;
@@ -715,6 +717,66 @@ $("#replay-upload").onchange = async (e) => {
     await loadReplayFiles(data.name);
     $('[name="adc_mode"]').value = "replay";
     msg.textContent = `Uploaded ${data.name}. Press Save settings to replay it.`;
+  } catch (err) {
+    msg.textContent = `Upload failed: ${err.message}`;
+  }
+  e.target.value = "";
+};
+
+// ---------------------------------------------------------------- software update
+
+async function waitForRestart(oldCommit) {
+  const msg = $("#update-msg");
+  const t0 = Date.now();
+  while (Date.now() - t0 < 90000) {
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const st = await (await fetch("/api/status")).json();
+      if (st.uptime_s < 30 || st.version.commit !== oldCommit) {
+        msg.textContent += "\nRestarted. Reloading the page…";
+        setTimeout(() => location.reload(), 1000);
+        return;
+      }
+    } catch (e) { /* still restarting */ }
+  }
+  msg.textContent += "\nIt's taking a while to come back. Try refreshing the page in a minute.";
+}
+
+function updateStarted(res) {
+  const msg = $("#update-msg");
+  msg.textContent = `Updating ${res.from} → ${res.to}` +
+    (res.changes && res.changes.length ? `\n• ${res.changes.slice(0, 8).join("\n• ")}` : "") +
+    "\nRestarting PMTemp…";
+  waitForRestart(res.from);
+}
+
+$("#update-btn").onclick = async () => {
+  const msg = $("#update-msg");
+  const busy = lastStatus && (lastStatus.recording.active || lastStatus.recording.continuous);
+  if (busy && !confirm("A recording is running. Updating will stop it (the file is kept) and restart PMTemp. Carry on?")) return;
+  const btn = $("#update-btn");
+  btn.disabled = true;
+  msg.textContent = "Checking GitHub for a newer version…";
+  try {
+    const res = await post("/api/update");
+    if (res.status === "up_to_date") msg.textContent = `Already up to date (${res.commit}).`;
+    else updateStarted(res);
+  } catch (e) {
+    msg.textContent = `Update failed: ${e.message}`;
+  }
+  btn.disabled = false;
+};
+
+$("#update-zip").onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const msg = $("#update-msg");
+  msg.textContent = "Uploading…";
+  try {
+    const res = await fetch("/api/update/upload", { method: "POST", body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    updateStarted(data);
   } catch (err) {
     msg.textContent = `Upload failed: ${err.message}`;
   }

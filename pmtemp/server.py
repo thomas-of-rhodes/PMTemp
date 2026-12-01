@@ -114,6 +114,14 @@ def make_handler(engine):
             try:
                 if path == "/api/replay/upload":
                     return self._upload_replay()
+                if path == "/api/update/upload":
+                    length = int(self.headers.get("Content-Length") or 0)
+                    if not 0 < length <= MAX_UPLOAD:
+                        raise ValueError("Zip must be under 50 MB")
+                    return self._json(engine.updater.install_zip(self.rfile.read(length)))
+                if path == "/api/update":
+                    self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                    return self._json(engine.updater.update())
                 body = self._body()
                 if path == "/api/settings":
                     self._json(engine.update_settings(body))
@@ -139,6 +147,9 @@ def make_handler(engine):
                 self._error(404, "No such recording")
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
+            except Exception as e:
+                print(f"[server] {path}: {type(e).__name__}: {e}")
+                self._error(500, f"{type(e).__name__}: {e}")
 
         def _event(self, name, data):
             self.wfile.write(f"event: {name}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode())
