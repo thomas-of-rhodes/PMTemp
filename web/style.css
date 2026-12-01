@@ -127,7 +127,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 #chan-table tr.off td { opacity: .55; }
 
 label.check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--text); font-size: 14px; margin-top: 6px; }
-label.check input[type=number] { width: 64px; padding: 2px 6px; }
+.cont-opts { margin: 4px 0 0 24px; }
+.cont-opts input { width: 56px; padding: 1px 6px; }
 .next { margin: 0 0 6px; }
 .next b { color: var(--accent); font-weight: 600; }
 #sched td { padding: 5px 6px; }

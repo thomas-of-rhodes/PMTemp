@@ -59,8 +59,9 @@ DEFAULTS = {
         {"enabled": True, "days": [0], "start": "08:00", "minutes": 5, "only_picking": True},
     ],
     "pick_wait_min": 60,       # how long an "only while picking" slot waits for picks
-    "continuous": False,       # record all the time, in back-to-back files
-    "continuous_split_min": 60,
+    "continuous": False,       # record all the time while picking
+    "continuous_split_min": 10,  # new file every N minutes while picking continues
+    "continuous_idle_min": 10,   # close the file after N minutes without a pick
     "retention_days": 30,
     "min_free_mb": 500,
 }
@@ -165,7 +166,8 @@ def validate(s):
     out["schedule"] = _schedule(s.get("schedule"))
     out["pick_wait_min"] = _num(s["pick_wait_min"], "Wait for picks", 1, 600, integer=True)
     out["continuous"] = bool(s.get("continuous"))
-    out["continuous_split_min"] = _num(s["continuous_split_min"], "Continuous file length", 5, 240, integer=True)
+    out["continuous_split_min"] = _num(s["continuous_split_min"], "Continuous file length", 1, 240, integer=True)
+    out["continuous_idle_min"] = _num(s["continuous_idle_min"], "Idle time before stopping", 1, 240, integer=True)
     out["retention_days"] = _num(s["retention_days"], "Keep recordings for", 1, 3650, integer=True)
     out["min_free_mb"] = _num(s["min_free_mb"], "Minimum free space", 0, 100000, integer=True)
     return out

@@ -2,7 +2,10 @@
 
 Two kinds can run at once:
 - an *episode* (manual or scheduled): one file of a set length, named episode_<time>.csv
-- *continuous* recording: back-to-back files of a set length, named continuous_<time>.csv
+- *continuous* ("record all the time while picking"): a file opens at the first
+  pick (with a few seconds of ambient before it), rolls over every split_min
+  while picking continues, and closes after idle_min with no picks. Files are
+  named continuous_<time>.csv.
 """
 import csv
 import os
@@ -15,6 +18,8 @@ from datetime import datetime
 from .settings import data_dir
 
 FILE_RE = re.compile(r"^[\w.\-]+\.csv$")
+PREROLL_S = 5.0         # ambient kept before the pick that opens a continuous file
+ROLLOVER_IDLE_S = 60.0  # at a file split, only start the next file if a pick happened this recently
 
 
 def recordings_dir():
@@ -30,8 +35,9 @@ def safe_path(name):
 
 
 class Recording:
-    def __init__(self, kind, names, minutes, reason, simulated):
-        now = datetime.now()
+    def __init__(self, kind, names, minutes, reason, simulated, start=None):
+        self.start = start or time.time()
+        now = datetime.fromtimestamp(self.start)
         prefix = "continuous" if kind == "continuous" else "episode"
         name = f"{prefix}_{now:%Y-%m-%d_%H-%M-%S}.csv"
         n = 2
@@ -39,7 +45,6 @@ class Recording:
             name = f"{prefix}_{now:%Y-%m-%d_%H-%M-%S}_{n}.csv"
             n += 1
         self.kind, self.name, self.reason = kind, name, reason
-        self.start = time.time()
         self.duration = float(minutes) * 60
         self.rows = 0
         self.nch = len(names)
@@ -72,16 +77,31 @@ class Recorder:
         self.episode = None
         self.continuous = None
         self.last = None
+        # "record all the time while picking"
+        self.cont_enabled = False
+        self.cont_split_min = 10
+        self.cont_idle_min = 10
+        self.last_pick_t = None
 
     # -- control --
-    def _new(self, kind, minutes, reason):
+    def _new(self, kind, minutes, reason, start=None):
         channels = list(self.engine.sampler.channels)
         if not channels:
             raise RuntimeError("No channels are enabled")
         rec = Recording(kind, [c["name"] for c in channels], minutes, reason,
-                        self.engine.sampler.simulated)
+                        self.engine.sampler.simulated, start)
         print(f"[recorder] started {rec.name} ({minutes} min, {reason})")
         return rec
+
+    def set_continuous(self, enabled, split_min, idle_min):
+        """Called by the scheduler every second with the current settings."""
+        self.cont_split_min, self.cont_idle_min = split_min, idle_min
+        if enabled != self.cont_enabled:
+            self.cont_enabled = enabled
+            if not enabled:
+                self.stop_continuous("turned off")
+            return True
+        return False
 
     def start(self, minutes, reason="manual"):
         with self.lock:
@@ -89,11 +109,6 @@ class Recorder:
                 raise RuntimeError("Already recording")
             self.episode = self._new("episode", minutes, reason)
             return self.episode.name
-
-    def start_continuous(self, split_minutes):
-        with self.lock:
-            if not self.continuous:
-                self.continuous = self._new("continuous", split_minutes, "continuous")
 
     def stop(self, why="stopped"):
         with self.lock:
@@ -113,24 +128,60 @@ class Recorder:
 
     # -- per sample (sampler thread) --
     def on_sample(self, sample):
-        if self.episode is None and self.continuous is None:
+        t, picked = sample[0], sample[4]
+        if picked:
+            self.last_pick_t = t
+        if self.episode is None and self.continuous is None and not (self.cont_enabled and picked):
             return
         with self.lock:
-            for kind in ("episode", "continuous"):
-                rec = getattr(self, kind)
-                if rec is None:
-                    continue
+            # Episode (manual / scheduled)
+            rec = self.episode
+            if rec is not None:
                 if len(sample[1]) != rec.nch:
-                    self._finish(kind, "channels changed")
-                    continue
-                rec.write(sample)
-                if sample[0] - rec.start >= rec.duration:
-                    self._finish(kind, "completed")
-                    if kind == "continuous":  # roll straight over into the next file
-                        try:
-                            self.continuous = self._new("continuous", rec.duration / 60, "continuous")
-                        except RuntimeError as e:
-                            print(f"[recorder] continuous stopped: {e}")
+                    self._finish("episode", "channels changed")
+                else:
+                    rec.write(sample)
+                    if t - rec.start >= rec.duration:
+                        self._finish("episode", "completed")
+
+            # Continuous while picking
+            if not self.cont_enabled:
+                return
+            rec = self.continuous
+            if rec is None:
+                if picked:
+                    self._open_continuous(t, preroll=True)
+                    if self.continuous:
+                        self.continuous.write(sample)
+                return
+            if len(sample[1]) != rec.nch:
+                self._finish("continuous", "channels changed")
+                return
+            rec.write(sample)
+            idle = t - (self.last_pick_t or rec.start)
+            if idle >= self.cont_idle_min * 60:
+                self._finish("continuous", f"no picks for {self.cont_idle_min:g} min")
+            elif t - rec.start >= rec.duration:
+                self._finish("continuous", "completed")
+                if idle < ROLLOVER_IDLE_S:  # still picking: carry straight on in a new file
+                    self._open_continuous(t, preroll=False)
+
+    def _open_continuous(self, t, preroll):
+        start, before = t, []
+        if preroll:
+            before = [s for s in self.engine.sampler.snapshot(PREROLL_S + 1)
+                      if t - PREROLL_S <= s[0] < t]
+            if before:
+                start = before[0][0]
+        try:
+            self.continuous = self._new("continuous", self.cont_split_min,
+                                        "picking started" if preroll else "picking continues", start)
+        except RuntimeError as e:
+            print(f"[recorder] continuous: {e}")
+            return
+        for s in before:
+            if len(s[1]) == self.continuous.nch:
+                self.continuous.write(s)
 
     def _finish(self, kind, why):
         rec = getattr(self, kind)
@@ -148,7 +199,8 @@ class Recorder:
         with self.lock:
             ep, co = self.episode, self.continuous
             out = {"active": ep is not None, "last": self.last,
-                   "continuous": co.info() if co else None}
+                   "continuous": co.info() if co else None,
+                   "continuous_on": self.cont_enabled}
             if ep:
                 out.update(ep.info())
             return out

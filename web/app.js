@@ -589,7 +589,11 @@ $("#sched-save").onclick = async () => {
 
 async function saveContinuous() {
   try {
-    await post("/api/settings", { continuous: $("#continuous").checked, continuous_split_min: $("#cont-split").value });
+    await post("/api/settings", {
+      continuous: $("#continuous").checked,
+      continuous_split_min: $("#cont-split").value,
+      continuous_idle_min: $("#cont-idle").value,
+    });
     $("#cont-msg").textContent = "";
     pollStatus();
   } catch (e) {
@@ -598,6 +602,7 @@ async function saveContinuous() {
 }
 $("#continuous").onchange = saveContinuous;
 $("#cont-split").onchange = saveContinuous;
+$("#cont-idle").onchange = saveContinuous;
 
 function fmtClock(ts) {
   return new Date(ts * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -605,7 +610,8 @@ function fmtClock(ts) {
 
 function showSchedule(st) {
   const sc = st.schedule, co = st.recording.continuous;
-  $("#cont-msg").textContent = co ? `Writing ${co.name}: ${co.rows.toLocaleString()} rows so far` : "";
+  $("#cont-msg").textContent = co ? `Writing ${co.name}: ${co.rows.toLocaleString()} rows so far`
+    : st.recording.continuous_on ? "On: waiting for the robot to pick." : "";
   const next = $("#next-msg");
   if (sc.waiting) {
     next.innerHTML = `<b>Waiting for picks</b> for the ${sc.waiting.label} (until ${fmtClock(sc.waiting.until)})`;
@@ -657,6 +663,7 @@ async function loadSettings() {
   renderSchedule();
   $("#continuous").checked = s.continuous;
   $("#cont-split").value = s.continuous_split_min;
+  $("#cont-idle").value = s.continuous_idle_min;
   $("#pick-wait").value = s.pick_wait_min;
 
   const tb = $("#chan-table tbody");

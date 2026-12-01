@@ -62,9 +62,12 @@
 
       <label class="check">
         <input type="checkbox" id="continuous">
-        <span>Record all the time</span>
-        <span class="muted small">new file every <input id="cont-split" type="number" min="5" max="240" step="5"> min</span>
+        <span>Record all the time while picking</span>
       </label>
+      <p class="muted small cont-opts">
+        New file every <input id="cont-split" type="number" min="1" max="240" step="1"> min while picking;
+        stop after <input id="cont-idle" type="number" min="1" max="240" step="1"> min with no picks.
+      </p>
       <p id="cont-msg" class="muted small"></p>
 
       <h3>Timetable</h3>

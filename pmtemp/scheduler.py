@@ -65,16 +65,9 @@ class Scheduler:
         sampler = self.engine.sampler
         now = now or datetime.now()
 
-        # Record all the time
-        if cfg["continuous"]:
-            if rec.continuous is None and sampler.channels and not sampler.error:
-                try:
-                    rec.start_continuous(cfg["continuous_split_min"])
-                except RuntimeError as e:
-                    print(f"[scheduler] continuous: {e}")
-        elif rec.continuous is not None:
-            rec.stop_continuous("turned off")
-            self.note("Record all the time: turned off")
+        # Record all the time while picking (the recorder acts on each pick itself)
+        if rec.set_continuous(cfg["continuous"], cfg["continuous_split_min"], cfg["continuous_idle_min"]):
+            self.note("Record all the time while picking: " + ("on" if cfg["continuous"] else "off"))
 
         # A slot waiting for the robot to start picking
         w = self.waiting
