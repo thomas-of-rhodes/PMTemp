@@ -109,7 +109,7 @@ class Sampler:
         if self.simulated:
             vac, eject = self.adc.solenoids(t)
             return (None if vac is None else int(vac)), (None if eject is None else int(eject))
-        return None, None  # ROS sources arrive in a later phase
+        return self.engine.solenoids.state()
 
     def _run(self):
         cfg = None

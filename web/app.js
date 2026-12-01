@@ -196,7 +196,7 @@ function drawSolenoids(g, pts, xFn, xMin, xMax) {
   if (rows.length && rows[rows.length - 1][channels.length + 1] === null) {
     ctx.textAlign = "center";
     ctx.fillStyle = cssVar("--grid-label");
-    ctx.fillText("no solenoid data: picks detected from the pressure drop", g.padL + g.plotW / 2, g.solTop + g.solH / 2);
+    ctx.fillText("no solenoid data yet: picks detected from the pressure drop", g.padL + g.plotW / 2, g.solTop + g.solH / 2);
   }
 }
 
@@ -445,7 +445,7 @@ async function pollStatus() {
       ["ADC", source],
       ["Channels", a.channels.join(", ") || "none enabled"],
       ["Sample rate", `${a.rate_actual} Hz actual, ${a.rate_target} Hz set` + (a.overruns ? `, ${a.overruns} overruns` : "")],
-      ["Solenoids", st.solenoid_source === "none" ? "not connected (pressure only)" : `${st.solenoid_source} (coming soon)`],
+      ["Solenoids", a.simulated ? "from the simulator / replay file" : st.solenoids.status],
       ["Up for", fmtDuration(st.uptime_s)],
     ];
     $("#sys").innerHTML = "";

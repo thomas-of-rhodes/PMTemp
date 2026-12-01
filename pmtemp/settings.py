@@ -14,7 +14,8 @@ DEFAULT_INTERCEPT = -0.00842
 NUM_CHANNELS = 10  # ADS1263 AIN0-AIN9
 ADC_MODES = ("auto", "hardware", "simulate", "replay")
 FILE_RE = re.compile(r"^[\w .()\-]+\.csv$")
-SOLENOID_SOURCES = ("none", "ros1", "ros2")
+SOLENOID_SOURCES = ("auto", "ros1", "none")
+SCHEMA = 2  # bump when saved settings need migrating
 NAME_RE = re.compile(r"^[A-Za-z0-9_\-]{1,32}$")
 
 
@@ -48,7 +49,9 @@ DEFAULTS = {
     "vref": 5.15,              # ADC reference (AVDD) in volts
     "vs": 5.0,                 # sensor supply in volts
     "channels": _default_channels(),
-    "solenoid_source": "none",
+    "solenoid_source": "auto",   # auto = use ROS1 if it's there, else pressure only
+    "ros1_master": "http://2.2.2.2:11311",
+    "schema": SCHEMA,
     "trigger_kpa": 10.0,       # pick detected when any channel drops this far below ambient
     "sweep_s": 2.5,            # heart-monitor sweep length
     "history_pct": 15,         # % of the heart-monitor width used for live history
@@ -158,6 +161,11 @@ def validate(s):
     if s["solenoid_source"] not in SOLENOID_SOURCES:
         raise ValueError(f"Solenoid source must be one of {SOLENOID_SOURCES}")
     out["solenoid_source"] = s["solenoid_source"]
+    uri = str(s.get("ros1_master", "")).strip()
+    if not re.match(r"^http://[\w.\-]+:\d+/?$", uri):
+        raise ValueError("ROS1 master must look like http://2.2.2.2:11311")
+    out["ros1_master"] = uri
+    out["schema"] = SCHEMA
     out["trigger_kpa"] = _num(s["trigger_kpa"], "Trigger drop", 1, 100)
     out["sweep_s"] = _num(s["sweep_s"], "Sweep time", 0.5, 20)
     out["history_pct"] = _num(s["history_pct"], "History width", 5, 50)
@@ -184,6 +192,9 @@ class Settings:
                     saved = json.load(f)
                 merged = copy.deepcopy(DEFAULTS)
                 merged.update({k: v for k, v in saved.items() if k in DEFAULTS})
+                if saved.get("schema", 1) < 2:
+                    # Before schema 2, "none"/"ros2" were the only choices, never deliberate.
+                    merged["solenoid_source"] = "auto"
                 self.values = validate(merged)
             except (OSError, ValueError, KeyError) as e:
                 print(f"[settings] ignoring bad {self.path}: {e}")

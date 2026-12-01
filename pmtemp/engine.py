@@ -8,6 +8,7 @@ import time
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
 from .scheduler import Scheduler
+from .solenoids import Solenoids
 from .updater import Updater
 from .settings import ROOT, Settings
 
@@ -46,10 +47,12 @@ class Engine:
         self.sampler = Sampler(self)
         self.scheduler = Scheduler(self)
         self.updater = Updater(self)
+        self.solenoids = Solenoids(self)
         self.started = time.time()
         self.version = read_version()
 
     def start(self):
+        self.solenoids.start()
         self.sampler.start()
         self.scheduler.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
@@ -99,6 +102,7 @@ class Engine:
                 "channels": [c["name"] for c in s.channels],
             },
             "solenoid_source": cfg["solenoid_source"],
+            "solenoids": self.solenoids.info(),
             "picks": {"count": s.trigger.count, "trigger": s.trigger.source},
             "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa")},
             "recording": self.recorder.status(),

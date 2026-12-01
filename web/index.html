@@ -162,11 +162,12 @@
           <label>Min free space (MB) <input name="min_free_mb" type="number" min="0" step="50"></label>
           <label>Solenoid source
             <select name="solenoid_source">
-              <option value="none">None (pressure only)</option>
-              <option value="ros1">ROS1 (coming soon)</option>
-              <option value="ros2">ROS2 (coming soon)</option>
+              <option value="auto">Auto (ROS1 if found)</option>
+              <option value="ros1">ROS1</option>
+              <option value="none">Off (pressure only)</option>
             </select>
           </label>
+          <label>ROS1 master <input name="ros1_master" type="text" placeholder="http://2.2.2.2:11311"></label>
           <label>Web port <input name="http_port" type="number" min="1" max="65535"></label>
         </div>
         <h3>Channels</h3>
