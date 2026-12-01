@@ -10,7 +10,8 @@ from .sampler import Sampler
 from .settings import ROOT, Settings
 
 # Settings that need the ADC re-opened (and any recording stopped) when changed.
-RESTART_KEYS = ("channels", "sample_rate_hz", "adc_mode", "adc_rate_sps", "vref", "vs")
+RESTART_KEYS = ("channels", "sample_rate_hz", "adc_mode", "adc_rate_sps", "vref", "vs",
+                "replay_file")
 
 
 def _git(*args):
@@ -60,6 +61,8 @@ class Engine:
         if any(old[k] != new[k] for k in RESTART_KEYS):
             self.recorder.stop("settings changed")
             self.sampler.reconfigure()
+        else:
+            self.sampler.trigger.threshold = new["trigger_kpa"]
         return new
 
     def status(self):
@@ -73,6 +76,7 @@ class Engine:
             "time": time.time(),
             "adc": {
                 "mode": s.mode,
+                "replay_file": s.replay_file,
                 "simulated": s.simulated,
                 "error": s.error,
                 "rate_target": s.rate_target,
@@ -81,6 +85,8 @@ class Engine:
                 "channels": [c["name"] for c in s.channels],
             },
             "solenoid_source": cfg["solenoid_source"],
+            "picks": {"count": s.trigger.count, "trigger": s.trigger.source},
+            "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa")},
             "recording": self.recorder.status(),
             "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6)},
         }

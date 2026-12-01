@@ -6,12 +6,54 @@ const COLORS = ["#4fc3f7", "#ff8a65", "#81c784", "#ba68c8", "#ffd54f",
 const Y_MIN = 0, Y_MAX = 160, KEEP_S = 65;
 
 let channels = [];        // channel names currently streamed
-let simulated = false;
-let rows = [];            // [t, p1..pn, vac, eject]
+let rows = [];            // [t, p1..pn, vac, eject], oldest first
 let latestT = 0;
-let paused = false, pausedT = 0;
-let lastStatus = null;
+let picks = [];           // recent pick start times
+let sweep = null;         // {t0} while the heart-monitor dot is sweeping
+let echoes = [];          // [{t0, pts}] finished sweeps, oldest first
+let paused = false;
+let viewCfg = { sweep_s: 2.5, history_pct: 15, echoes: 10 };
+let view = pref("view", "heart");
+let layout = pref("layout", "overlay");
 let settingsLoaded = false;
+
+function pref(key, fallback) {
+  try { return localStorage.getItem("pmtemp." + key) || fallback; } catch (e) { return fallback; }
+}
+function savePref(key, value) {
+  try { localStorage.setItem("pmtemp." + key, value); } catch (e) { /* private window */ }
+}
+
+// first index with rows[i][0] >= t
+function idx(t) {
+  let lo = 0, hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid][0] < t) lo = mid + 1; else hi = mid;
+  }
+  return lo;
+}
+
+// ---------------------------------------------------------------- picks / sweeps
+function endSweep(t1) {
+  const pts = rows.slice(idx(sweep.t0), idx(t1 + 1e-6));
+  echoes.push({ t0: sweep.t0, pts });
+  while (echoes.length > viewCfg.echoes) echoes.shift();
+  sweep = null;
+}
+
+function settleSweep() {
+  if (sweep && latestT >= sweep.t0 + viewCfg.sweep_s) endSweep(sweep.t0 + viewCfg.sweep_s);
+}
+
+function onPick(t) {
+  if (picks.length && t <= picks[picks.length - 1]) return;
+  picks.push(t);
+  if (picks.length > 50) picks.shift();
+  if (sweep) endSweep(Math.min(t, sweep.t0 + viewCfg.sweep_s));  // option B: cut short
+  sweep = { t0: t };
+  settleSweep();  // picks from history become echoes straight away
+}
 
 // ---------------------------------------------------------------- stream
 function connect() {
@@ -19,8 +61,7 @@ function connect() {
   es.addEventListener("config", (e) => {
     const c = JSON.parse(e.data);
     channels = c.channels;
-    simulated = c.simulated;
-    rows = [];
+    rows = []; picks = []; echoes = []; sweep = null;
     buildLegend();
   });
   es.addEventListener("data", (e) => {
@@ -28,21 +69,21 @@ function connect() {
     const n = channels.length + 3;
     for (const r of d.rows) if (r.length === n) rows.push(r);
     if (rows.length) latestT = rows[rows.length - 1][0];
-    const cut = latestT - KEEP_S;
-    let i = 0;
-    while (i < rows.length && rows[i][0] < cut) i++;
-    if (i) rows.splice(0, i);
+    for (const t of d.picks || []) onPick(t);
+    settleSweep();
+    const cut = idx(latestT - KEEP_S);
+    if (cut) rows.splice(0, cut);
   });
   es.onerror = () => setPill("#pill-source", "reconnecting…", "bad");
 }
 
-// ---------------------------------------------------------------- chart
+// ---------------------------------------------------------------- drawing helpers
 const canvas = $("#chart");
 const ctx = canvas.getContext("2d");
 const css = getComputedStyle(document.documentElement);
 const cssVar = (n) => css.getPropertyValue(n).trim();
 
-function draw() {
+function geometry() {
   const dpr = window.devicePixelRatio || 1;
   const W = canvas.clientWidth, H = canvas.clientHeight;
   if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
@@ -50,118 +91,244 @@ function draw() {
     canvas.height = Math.round(H * dpr);
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, W, H);
-
-  const padL = 40, padR = 10, padT = 8, padB = 20, solH = 30;
-  const plotH = H - padT - padB - solH - 8;
+  const padL = 40, padR = 12, padT = 8, padB = 18, solH = 26, gap = 8;
   const plotW = W - padL - padR;
-  const y = (p) => padT + plotH * (1 - (p - Y_MIN) / (Y_MAX - Y_MIN));
+  const plotH = H - padT - padB - solH - gap;
+  const n = Math.max(1, channels.length);
+  let lanes;
+  if (layout === "stacked" && channels.length > 1) {
+    const lg = 6, h = (plotH - lg * (n - 1)) / n;
+    lanes = channels.map((_, c) => ({ top: padT + c * (h + lg), h, chs: [c] }));
+  } else {
+    lanes = [{ top: padT, h: plotH, chs: channels.map((_, c) => c) }];
+  }
+  const laneOf = [];
+  lanes.forEach((L) => L.chs.forEach((c) => { laneOf[c] = L; }));
+  return { W, H, padL, padR, padT, padB, plotW, plotH, solTop: padT + plotH + gap, solH, lanes, laneOf };
+}
 
-  const win = +$("#win").value;
-  const tEnd = paused ? pausedT : latestT;
-  const tStart = tEnd - win;
-  const x = (t) => padL + ((t - tStart) / win) * plotW;
+const yOf = (L, p) => L.top + L.h * (1 - (Math.min(Y_MAX + 5, Math.max(Y_MIN - 5, p)) - Y_MIN) / (Y_MAX - Y_MIN));
 
-  // grid
+function drawGrid(g) {
   ctx.font = "11px system-ui, sans-serif";
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
-  for (let p = Y_MIN; p <= Y_MAX; p += 20) {
-    ctx.strokeStyle = cssVar("--grid");
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(padL, Math.round(y(p)) + 0.5);
-    ctx.lineTo(W - padR, Math.round(y(p)) + 0.5);
-    ctx.stroke();
-    ctx.fillStyle = cssVar("--grid-label");
-    ctx.fillText(String(p), padL - 6, y(p));
+  ctx.lineWidth = 1;
+  for (const L of g.lanes) {
+    const step = L.h < 90 ? 50 : 20;
+    for (let p = Y_MIN; p <= Y_MAX; p += step) {
+      const y = Math.round(yOf(L, p)) + 0.5;
+      ctx.strokeStyle = cssVar("--grid");
+      ctx.beginPath(); ctx.moveTo(g.padL, y); ctx.lineTo(g.padL + g.plotW, y); ctx.stroke();
+      ctx.fillStyle = cssVar("--grid-label");
+      ctx.fillText(String(p), g.padL - 6, y);
+    }
+    if (g.lanes.length > 1) {
+      const c = L.chs[0];
+      ctx.textAlign = "left";
+      ctx.fillStyle = COLORS[c % COLORS.length];
+      ctx.fillText(channels[c], g.padL + 6, L.top + 8);
+      ctx.textAlign = "right";
+    }
   }
   ctx.save();
-  ctx.translate(10, padT + plotH / 2);
+  ctx.translate(10, g.padT + g.plotH / 2);
   ctx.rotate(-Math.PI / 2);
   ctx.textAlign = "center";
+  ctx.fillStyle = cssVar("--grid-label");
   ctx.fillText("kPa", 0, 0);
   ctx.restore();
+}
 
-  // time ticks
-  const step = win <= 10 ? 1 : win <= 30 ? 5 : 10;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  for (let s = 0; s <= win; s += step) {
-    const xx = x(tEnd - s);
-    ctx.fillStyle = cssVar("--grid-label");
-    ctx.fillText(s === 0 ? "now" : `-${s}s`, xx, H - padB + 4);
-  }
-
-  // first visible row
-  let i0 = 0;
-  while (i0 < rows.length && rows[i0][0] < tStart) i0++;
-  i0 = Math.max(0, i0 - 1);
-
-  // traces
+// Draw each channel of pts (array of rows) using xFn(t) -> px.
+function drawTraces(g, pts, xFn, alpha, width, xMin, xMax) {
+  if (!pts.length) return;
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(padL, padT, plotW, plotH);
-  ctx.clip();
-  ctx.lineWidth = 1.6;
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = width;
   ctx.lineJoin = "round";
   for (let c = 0; c < channels.length; c++) {
+    const L = g.laneOf[c];
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(xMin, L.top - 2, xMax - xMin, L.h + 4);
+    ctx.clip();
     ctx.strokeStyle = COLORS[c % COLORS.length];
     ctx.beginPath();
-    let started = false;
-    for (let i = i0; i < rows.length; i++) {
-      const r = rows[i];
-      if (r[0] > tEnd) break;
-      const px = x(r[0]), py = y(r[1 + c]);
-      if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+    for (let i = 0; i < pts.length; i++) {
+      const x = xFn(pts[i][0]), y = yOf(L, pts[i][1 + c]);
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.stroke();
+    ctx.restore();
   }
   ctx.restore();
+}
 
-  // solenoid strip
-  const sy = padT + plotH + 8;
-  const lane = (solH - 4) / 2;
+function drawSolenoids(g, pts, xFn, xMin, xMax) {
+  const lane = (g.solH - 4) / 2;
   const lanes = [
-    { idx: channels.length + 1, color: cssVar("--vac"), label: "vac", top: sy },
-    { idx: channels.length + 2, color: cssVar("--eject"), label: "blow", top: sy + lane + 4 },
+    { idx: channels.length + 1, color: cssVar("--vac"), label: "vac", top: g.solTop },
+    { idx: channels.length + 2, color: cssVar("--eject"), label: "blow", top: g.solTop + lane + 4 },
   ];
+  ctx.font = "11px system-ui, sans-serif";
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   for (const L of lanes) {
     ctx.fillStyle = cssVar("--panel-2");
-    ctx.fillRect(padL, L.top, plotW, lane);
+    ctx.fillRect(g.padL, L.top, g.plotW, lane);
     ctx.fillStyle = cssVar("--grid-label");
-    ctx.fillText(L.label, padL - 6, L.top + lane / 2);
+    ctx.fillText(L.label, g.padL - 6, L.top + lane / 2);
     ctx.fillStyle = L.color;
-    let runStart = null;
-    for (let i = i0; i < rows.length; i++) {
-      const r = rows[i];
-      if (r[0] > tEnd) break;
+    let start = null;
+    const flush = (tEnd) => {
+      const x0 = Math.max(xMin, xFn(start)), x1 = Math.min(xMax, xFn(tEnd));
+      if (x1 > x0) ctx.fillRect(x0, L.top, x1 - x0, lane);
+    };
+    for (const r of pts) {
       const on = r[L.idx] === 1;
-      if (on && runStart === null) runStart = r[0];
-      if (!on && runStart !== null) {
-        ctx.fillRect(Math.max(padL, x(runStart)), L.top, x(r[0]) - Math.max(padL, x(runStart)), lane);
-        runStart = null;
-      }
+      if (on && start === null) start = r[0];
+      if (!on && start !== null) { flush(r[0]); start = null; }
     }
-    if (runStart !== null) ctx.fillRect(Math.max(padL, x(runStart)), L.top, x(tEnd) - Math.max(padL, x(runStart)), lane);
+    if (start !== null && pts.length) flush(pts[pts.length - 1][0]);
   }
-  const noSol = rows.length && rows[rows.length - 1][channels.length + 1] === null;
-  if (noSol) {
+  if (rows.length && rows[rows.length - 1][channels.length + 1] === null) {
     ctx.textAlign = "center";
     ctx.fillStyle = cssVar("--grid-label");
-    ctx.fillText("no solenoid data (pressure only)", padL + plotW / 2, sy + solH / 2);
+    ctx.fillText("no solenoid data: picks detected from the pressure drop", g.padL + g.plotW / 2, g.solTop + g.solH / 2);
+  }
+}
+
+function drawWaiting(g) {
+  if (rows.length) return;
+  ctx.textAlign = "center";
+  ctx.fillStyle = cssVar("--muted");
+  ctx.font = "14px system-ui, sans-serif";
+  ctx.fillText("waiting for data…", g.padL + g.plotW / 2, g.padT + g.plotH / 2);
+}
+
+// ---------------------------------------------------------------- heart monitor
+function drawHeart(g) {
+  settleSweep();
+  const frac = viewCfg.history_pct / 100;
+  const xLine = g.padL + frac * g.plotW;
+  const xEnd = g.padL + g.plotW;
+  const pxps = (g.plotW * (1 - frac)) / viewCfg.sweep_s;
+  const histS = (xLine - g.padL) / pxps;
+  const anchor = sweep ? sweep.t0 : latestT;
+  const xOf = (t) => xLine + (t - anchor) * pxps;
+
+  // live-history zone tint
+  ctx.fillStyle = "rgba(255,255,255,0.025)";
+  ctx.fillRect(g.padL, g.padT, xLine - g.padL, g.plotH);
+
+  // echoes, oldest faintest
+  const maxE = Math.max(1, viewCfg.echoes);
+  echoes.forEach((e, i) => {
+    const age = echoes.length - 1 - i;
+    const alpha = 0.07 + 0.38 * (1 - age / maxE);
+    drawTraces(g, e.pts, (t) => xLine + (t - e.t0) * pxps, alpha, 1.2, xLine, xEnd);
+  });
+
+  // live trace: history before the anchor plus the sweep so far
+  const pts = rows.slice(idx(anchor - histS - 0.05));
+  drawTraces(g, pts, xOf, 1, 1.8, g.padL, xEnd);
+  drawSolenoids(g, pts, xOf, g.padL, xEnd);
+
+  // "now" line
+  ctx.save();
+  ctx.strokeStyle = cssVar("--muted");
+  ctx.globalAlpha = 0.6;
+  ctx.setLineDash([3, 4]);
+  ctx.beginPath();
+  ctx.moveTo(Math.round(xLine) + 0.5, g.padT);
+  ctx.lineTo(Math.round(xLine) + 0.5, g.solTop + g.solH);
+  ctx.stroke();
+  ctx.restore();
+
+  // glowing dots at the current reading
+  if (rows.length) {
+    const r = rows[rows.length - 1];
+    const x = Math.min(xEnd, xOf(r[0]));
+    for (let c = 0; c < channels.length; c++) {
+      const col = COLORS[c % COLORS.length];
+      const y = yOf(g.laneOf[c], r[1 + c]);
+      ctx.save();
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = "#fff";
+      ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.35;
+      ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
   }
 
-  if (!rows.length) {
-    ctx.textAlign = "center";
-    ctx.fillStyle = cssVar("--muted");
-    ctx.font = "14px system-ui, sans-serif";
-    ctx.fillText("waiting for data…", padL + plotW / 2, padT + plotH / 2);
+  // time labels relative to the pick start
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = cssVar("--grid-label");
+  const step = viewCfg.sweep_s <= 3 ? 0.5 : viewCfg.sweep_s <= 8 ? 1 : 2;
+  for (let s = 0; s <= viewCfg.sweep_s + 1e-9; s += step) {
+    ctx.fillText(s === 0 ? "pick" : `+${+s.toFixed(1)}s`, xLine + s * pxps, g.H - g.padB + 4);
+  }
+  ctx.fillText(`-${histS.toFixed(2)}s`, g.padL + 14, g.H - g.padB + 4);
+}
+
+// ---------------------------------------------------------------- strip chart
+function drawStrip(g) {
+  const win = +$("#win").value;
+  const tStart = latestT - win;
+  const xOf = (t) => g.padL + ((t - tStart) / win) * g.plotW;
+  const pts = rows.slice(Math.max(0, idx(tStart) - 1));
+  drawTraces(g, pts, xOf, 1, 1.6, g.padL, g.padL + g.plotW);
+  drawSolenoids(g, pts, xOf, g.padL, g.padL + g.plotW);
+  ctx.save();
+  ctx.strokeStyle = cssVar("--accent");
+  ctx.globalAlpha = 0.35;
+  ctx.setLineDash([2, 4]);
+  for (const t of picks) {
+    if (t < tStart) continue;
+    ctx.beginPath(); ctx.moveTo(xOf(t), g.padT); ctx.lineTo(xOf(t), g.padT + g.plotH); ctx.stroke();
+  }
+  ctx.restore();
+  const step = win <= 10 ? 1 : win <= 30 ? 5 : 10;
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = cssVar("--grid-label");
+  for (let s = 0; s <= win; s += step) ctx.fillText(s === 0 ? "now" : `-${s}s`, xOf(latestT - s), g.H - g.padB + 4);
+}
+
+function draw() {
+  if (!paused) {
+    const g = geometry();
+    ctx.clearRect(0, 0, g.W, g.H);
+    drawGrid(g);
+    if (view === "strip") drawStrip(g); else drawHeart(g);
+    drawWaiting(g);
   }
   requestAnimationFrame(draw);
 }
+
+// ---------------------------------------------------------------- view controls
+function applyView() {
+  document.querySelectorAll("#view-seg button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
+  document.querySelectorAll("#layout-seg button").forEach((b) => b.classList.toggle("on", b.dataset.layout === layout));
+  $("#win-wrap").classList.toggle("hidden", view !== "strip");
+}
+document.querySelectorAll("#view-seg button").forEach((b) => {
+  b.onclick = () => { view = b.dataset.view; savePref("view", view); applyView(); };
+});
+document.querySelectorAll("#layout-seg button").forEach((b) => {
+  b.onclick = () => { layout = b.dataset.layout; savePref("layout", layout); applyView(); };
+});
+$("#pause").onclick = () => {
+  paused = !paused;
+  $("#pause").textContent = paused ? "Resume" : "Pause";
+};
 
 // ---------------------------------------------------------------- legend
 function buildLegend() {
@@ -184,23 +351,20 @@ function buildLegend() {
 }
 
 function updateLegend() {
-  if (rows.length) {
-    const r = rows[rows.length - 1];
-    channels.forEach((_, i) => {
-      const el = document.getElementById(`lv${i}`);
-      if (el) el.textContent = r[1 + i].toFixed(1);
-    });
-    const sol = [["lvac", r[channels.length + 1]], ["lej", r[channels.length + 2]]];
-    for (const [id, v] of sol) {
-      const el = document.getElementById(id);
-      if (el) el.style.background = v === 1 ? cssVar(el.dataset.color) : "";
-    }
-    const cells = document.querySelectorAll("[data-now-ain]");
-    cells.forEach((cell) => {
-      const idx = channels.indexOf(cell.dataset.nowName);
-      cell.textContent = idx >= 0 ? r[1 + idx].toFixed(2) : "–";
-    });
+  if (!rows.length) return;
+  const r = rows[rows.length - 1];
+  channels.forEach((_, i) => {
+    const el = document.getElementById(`lv${i}`);
+    if (el) el.textContent = r[1 + i].toFixed(1);
+  });
+  for (const [id, v] of [["lvac", r[channels.length + 1]], ["lej", r[channels.length + 2]]]) {
+    const el = document.getElementById(id);
+    if (el) el.style.background = v === 1 ? cssVar(el.dataset.color) : "";
   }
+  document.querySelectorAll("[data-now-name]").forEach((cell) => {
+    const i = channels.indexOf(cell.dataset.nowName);
+    cell.textContent = i >= 0 ? r[1 + i].toFixed(2) : "–";
+  });
 }
 
 // ---------------------------------------------------------------- status
@@ -219,12 +383,14 @@ function fmtDuration(s) {
 async function pollStatus() {
   try {
     const st = await (await fetch("/api/status")).json();
-    lastStatus = st;
     $("#pikpak").textContent = st.pikpak;
     document.title = `PMTemp · ${st.pikpak}`;
+    viewCfg = st.view;
+    while (echoes.length > viewCfg.echoes) echoes.shift();
 
     const a = st.adc;
     if (a.error) setPill("#pill-source", "ADC error", "bad");
+    else if (a.mode === "replay") setPill("#pill-source", "REPLAY", "warn");
     else if (a.simulated) setPill("#pill-source", "SIMULATED", "warn");
     else setPill("#pill-source", "AD HAT live", "ok");
     setPill("#pill-rate", a.error ? "" : `${a.rate_actual} / ${a.rate_target} Hz`,
@@ -234,10 +400,18 @@ async function pollStatus() {
     if (a.error) {
       banner.className = "banner bad";
       banner.textContent = `ADC problem: ${a.error} (retrying)`;
+    } else if (a.mode === "replay") {
+      banner.className = "banner warn";
+      banner.textContent = `Replaying ${a.replay_file} on a loop. This is recorded data, not live.`;
     } else if (a.simulated) {
       banner.className = "banner warn";
       banner.textContent = "Simulated data. The AD HAT isn't being read, so these traces are not real.";
     } else banner.className = "banner hidden";
+
+    const gaps = picks.slice(-6).map((t, i, arr) => (i ? t - arr[i - 1] : null)).filter((x) => x);
+    const avg = gaps.length ? gaps.reduce((s, x) => s + x, 0) / gaps.length : null;
+    $("#pick-info").textContent = `· ${st.picks.count} picks` +
+      (avg ? ` · every ${avg.toFixed(2)} s` : "") + ` · trigger: ${st.picks.trigger}`;
 
     const rec = st.recording;
     const startBtn = $("#rec-start"), stopBtn = $("#rec-stop");
@@ -258,9 +432,11 @@ async function pollStatus() {
     }
 
     const v = st.version;
+    const source = a.error ? "error" : a.mode === "replay" ? `replay: ${a.replay_file}`
+      : a.simulated ? "simulator" : "AD HAT (ADS1263)";
     const sys = [
       ["Software", v.commit + (v.date ? ` (${v.date})` : "")],
-      ["ADC", a.error ? "error" : a.simulated ? "simulator" : "AD HAT (ADS1263)"],
+      ["ADC", source],
       ["Channels", a.channels.join(", ") || "none enabled"],
       ["Sample rate", `${a.rate_actual} Hz actual, ${a.rate_target} Hz set` + (a.overruns ? `, ${a.overruns} overruns` : "")],
       ["Solenoids", st.solenoid_source === "none" ? "not connected (pressure only)" : `${st.solenoid_source} (coming soon)`],
@@ -343,23 +519,34 @@ async function loadRecordings() {
 }
 
 // ---------------------------------------------------------------- settings
-let currentSettings = null;
+async function loadReplayFiles(selected) {
+  const sel = $('[name="replay_file"]');
+  try {
+    const files = await (await fetch("/api/replay-files")).json();
+    sel.innerHTML = `<option value="">(none)</option>`;
+    for (const f of files) {
+      const o = document.createElement("option");
+      o.value = f; o.textContent = f;
+      sel.appendChild(o);
+    }
+  } catch (e) { /* ignore */ }
+  sel.value = selected || "";
+}
 
 async function loadSettings() {
-  try {
-    currentSettings = await (await fetch("/api/settings")).json();
-  } catch (e) { return; }
+  let s;
+  try { s = await (await fetch("/api/settings")).json(); } catch (e) { return; }
   settingsLoaded = true;
+  await loadReplayFiles(s.replay_file);
   const form = $("#settings-form");
   for (const el of form.querySelectorAll("[name]")) {
-    const v = currentSettings[el.name];
-    if (v !== undefined) el.value = String(v);
+    if (s[el.name] !== undefined) el.value = String(s[el.name]);
   }
-  if (!$("#rec-min").value) $("#rec-min").value = currentSettings.record_minutes;
+  if (!$("#rec-min").value) $("#rec-min").value = s.record_minutes;
 
   const tb = $("#chan-table tbody");
   tb.innerHTML = "";
-  for (const ch of currentSettings.channels) {
+  for (const ch of s.channels) {
     const tr = document.createElement("tr");
     tr.className = ch.enabled ? "" : "off";
     tr.innerHTML = `<td>AIN${ch.ain}</td>
@@ -368,11 +555,12 @@ async function loadSettings() {
       <td class="num"><input type="number" step="any" data-f="slope"></td>
       <td class="num"><input type="number" step="any" data-f="intercept"></td>
       <td class="num"><input type="number" step="any" data-f="offset_kpa"></td>
-      <td class="num" data-now-ain="${ch.ain}">–</td>`;
-    tr.querySelector('[data-f="enabled"]').checked = ch.enabled;
-    tr.querySelector('[data-f="enabled"]').onchange = (e) => { tr.className = e.target.checked ? "" : "off"; };
+      <td class="num" data-now-name="">–</td>`;
+    const en = tr.querySelector('[data-f="enabled"]');
+    en.checked = ch.enabled;
+    en.onchange = () => { tr.className = en.checked ? "" : "off"; };
     for (const f of ["name", "slope", "intercept", "offset_kpa"]) tr.querySelector(`[data-f="${f}"]`).value = ch[f];
-    tr.querySelector("[data-now-ain]").dataset.nowName = ch.name;
+    tr.querySelector("[data-now-name]").dataset.nowName = ch.name;
     tr.dataset.ain = ch.ain;
     tb.appendChild(tr);
   }
@@ -380,9 +568,8 @@ async function loadSettings() {
 
 $("#settings-form").onsubmit = async (e) => {
   e.preventDefault();
-  const form = e.target;
   const patch = {};
-  for (const el of form.querySelectorAll("[name]")) patch[el.name] = el.value;
+  for (const el of e.target.querySelectorAll("[name]")) patch[el.name] = el.value;
   patch.channels = [...document.querySelectorAll("#chan-table tbody tr")].map((tr) => ({
     ain: +tr.dataset.ain,
     enabled: tr.querySelector('[data-f="enabled"]').checked,
@@ -402,13 +589,27 @@ $("#settings-form").onsubmit = async (e) => {
   }
 };
 
-// ---------------------------------------------------------------- misc
-$("#pause").onclick = () => {
-  paused = !paused;
-  pausedT = latestT;
-  $("#pause").textContent = paused ? "Resume" : "Pause";
+$("#replay-upload").onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const msg = $("#settings-msg");
+  try {
+    const res = await fetch("/api/replay/upload", {
+      method: "POST", headers: { "X-Filename": encodeURIComponent(file.name) }, body: file,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    await loadReplayFiles(data.name);
+    $('[name="adc_mode"]').value = "replay";
+    msg.textContent = `Uploaded ${data.name}. Press Save settings to replay it.`;
+  } catch (err) {
+    msg.textContent = `Upload failed: ${err.message}`;
+  }
+  e.target.value = "";
 };
 
+// ---------------------------------------------------------------- start
+applyView();
 connect();
 pollStatus();
 loadRecordings();

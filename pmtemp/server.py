@@ -8,7 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlparse
 
 from .recorder import safe_path
-from .settings import ROOT
+from .settings import FILE_RE, ROOT, replay_dir
+
+MAX_UPLOAD = 50_000_000
 
 WEB_DIR = os.path.join(ROOT, "web")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -74,6 +76,9 @@ def make_handler(engine):
                     self._json(engine.settings.get())
                 elif path == "/api/recordings":
                     self._json(engine.recorder.list())
+                elif path == "/api/replay-files":
+                    names = sorted(n for n in os.listdir(replay_dir()) if FILE_RE.match(n))
+                    self._json(names)
                 elif path.startswith("/recordings/"):
                     name = unquote(path[len("/recordings/"):])
                     file_path = safe_path(name)
@@ -89,9 +94,26 @@ def make_handler(engine):
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                 pass
 
+        def _upload_replay(self):
+            name = unquote(self.headers.get("X-Filename", "")).strip()
+            name = os.path.basename(name.replace("\\", "/"))
+            if not FILE_RE.match(name):
+                raise ValueError("Only .csv files with simple names can be uploaded")
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= MAX_UPLOAD:
+                raise ValueError(f"File must be under {MAX_UPLOAD // 1_000_000} MB")
+            data = self.rfile.read(length)
+            tmp = os.path.join(replay_dir(), name + ".part")
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, os.path.join(replay_dir(), name))
+            self._json({"name": name})
+
         def do_POST(self):
             path = urlparse(self.path).path
             try:
+                if path == "/api/replay/upload":
+                    return self._upload_replay()
                 body = self._body()
                 if path == "/api/settings":
                     self._json(engine.update_settings(body))
@@ -123,8 +145,9 @@ def make_handler(engine):
             self.wfile.flush()
 
         @staticmethod
-        def _rows(samples):
-            return [[round(t, 3), *p, v, e] for (t, p, v, e) in samples]
+        def _batch(samples):
+            return {"rows": [[round(t, 3), *p, v, e] for (t, p, v, e, _) in samples],
+                    "picks": [round(s[0], 3) for s in samples if s[4]]}
 
         def _stream(self):
             self.send_response(200)
@@ -141,7 +164,7 @@ def make_handler(engine):
                         gen = sampler.gen
                         self._event("config", {"channels": [c["name"] for c in sampler.channels],
                                                "simulated": sampler.simulated})
-                        self._event("data", {"rows": self._rows(sampler.snapshot(STREAM_HISTORY_S))})
+                        self._event("data", self._batch(sampler.snapshot(STREAM_HISTORY_S)))
                         while not sub.q.empty():  # already covered by the snapshot
                             sub.q.get_nowait()
                     try:
@@ -155,7 +178,7 @@ def make_handler(engine):
                             batch.append(sub.q.get_nowait())
                         except queue.Empty:
                             break
-                    self._event("data", {"rows": self._rows(batch)})
+                    self._event("data", self._batch(batch))
                     time.sleep(STREAM_BATCH_S)
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
                 pass

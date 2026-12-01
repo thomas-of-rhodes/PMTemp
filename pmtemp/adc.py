@@ -1,9 +1,13 @@
-"""ADC sources: the Waveshare High-Precision AD HAT (ADS1263) and a simulator.
+"""ADC sources: the Waveshare High-Precision AD HAT (ADS1263), a synthetic
+simulator, and a CSV replayer.
 
-Both expose read_channel(ain) -> volts, so the rest of PMTemp doesn't care
+All expose read_channel(ain) -> volts, so the rest of PMTemp doesn't care
 which one it is talking to.
 """
+import bisect
+import csv
 import math
+import os
 import random
 import time
 
@@ -171,6 +175,70 @@ class SimADC:
         pressure = level + random.gauss(0, 0.15)
         slope, intercept = self.cal.get(ain, (0.002421, -0.00842))
         return self.vs * (slope * pressure + intercept)
+
+    def close(self):
+        pass
+
+
+def _sol(value):
+    value = (value or "").strip().lower()
+    if value in ("true", "1"):
+        return 1
+    if value in ("false", "0"):
+        return 0
+    return None
+
+
+class ReplayADC:
+    """Plays a recorded episode CSV (old logger2.py or PMTemp format) in real
+    time, looping at the end, as if it were coming off the AD HAT."""
+
+    simulated = True
+
+    def __init__(self, path, vs, calibration):
+        with open(path, newline="") as f:
+            reader = csv.reader(f)
+            header = next(reader)
+            rows = [r for r in reader if r and len(r) == len(header)]
+        pcols = [i for i, h in enumerate(header) if h.strip().lower().startswith("pressure")]
+        if not pcols:  # PMTemp files use custom channel names: take the columns between
+            pcols = [i for i, h in enumerate(header)  # reading_number and the solenoids
+                     if i >= 3 and not h.startswith("solenoid")]
+        if not pcols or len(rows) < 2:
+            raise ValueError(f"{os.path.basename(path)} has no pressure data")
+        vi = header.index("solenoid_vacuum") if "solenoid_vacuum" in header else None
+        ei = header.index("solenoid_eject") if "solenoid_eject" in header else None
+        t0 = float(rows[0][0])
+        self.t = [float(r[0]) - t0 for r in rows]
+        self.p = [[float(r[i]) for i in pcols] for r in rows]
+        self.vac = [_sol(r[vi]) if vi is not None else None for r in rows]
+        self.ej = [_sol(r[ei]) if ei is not None else None for r in rows]
+        step = (self.t[-1] - self.t[0]) / (len(self.t) - 1)
+        self.duration = self.t[-1] + step
+        self.names = [header[i].strip() for i in pcols]
+        self.file = os.path.basename(path)
+        self.vs = vs
+        self.cal = calibration
+        self.start = time.time()
+        self._cache = (None, 0)
+
+    def _index(self):
+        now_ms = int(time.time() * 1000)
+        if self._cache[0] != now_ms:  # all channels of one sample share a row
+            elapsed = (now_ms / 1000 - self.start) % self.duration
+            i = max(0, bisect.bisect_right(self.t, elapsed) - 1)
+            self._cache = (now_ms, i)
+        return self._cache[1]
+
+    def read_channel(self, ain):
+        row = self.p[self._index()]
+        pressure = row[ain] if ain < len(row) else 0.0
+        slope, intercept = self.cal.get(ain, (0.002421, -0.00842))
+        return self.vs * (slope * pressure + intercept)
+
+    def solenoids(self, t=None):
+        i = self._index()
+        return self.vac[i], self.ej[i]
 
     def close(self):
         pass

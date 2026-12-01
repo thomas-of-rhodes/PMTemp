@@ -40,16 +40,36 @@ On the Pi:
 | Logs | `journalctl -u pmtemp -f` |
 | Restart | `sudo systemctl restart pmtemp` |
 
-## Run locally (simulator)
+## Run locally (simulator and CSV replay)
 
-On a PC without the HAT, PMTemp generates realistic fake pick cycles and shows a "Simulated data"
-banner.
+**Double-click `Simulator.bat`.** It starts PMTemp on this PC and opens http://localhost:8765. Close the
+black window to stop it.
 
-```powershell
-$env:PMTEMP_PORT = "8765"; python -m pmtemp
-```
+Without the HAT, PMTemp can feed the page from two sources:
 
-Then open http://localhost:8765.
+- **Simulator**: generates synthetic pick cycles.
+- **Replay a CSV**: plays a recorded episode, from the old `logger2.py` or from PMTemp, in real time on a loop, as if
+  it were live. In **Settings**, use *Add a CSV to replay* to upload a file, pick it under *Replay file*, set
+  *ADC source* to *Replay a CSV*, and save. Replay files live in `data/replay/`.
+
+Either way, a banner makes clear that the data isn't live.
+
+## Heart-monitor view
+
+- **Between picks:** the left part of the chart (15% by default) scrolls, with a glowing dot on the dotted
+  "now" line and the recent history trailing to its left.
+- **When a pick starts:** the history freezes, giving a short ambient baseline before the pick, and the dot sweeps right in real
+  time for the sweep time (2.5 s by default), drawing the pick.
+- **Echoes:** finished sweeps stay as fading echoes (the last 10 by default), so an odd pick stands out. If
+  the next pick starts before a sweep finishes, the sweep is cut short and becomes an echo.
+- **Same scale:** the whole width shares one time scale, so the history width follows from the sweep time.
+
+A pick is detected from the vacuum solenoid switching on when solenoid data is available. Otherwise it's
+detected when any channel drops more than *trigger kPa* (10 by default) below its own ambient level. On old
+recordings the two methods agree to within one 10 ms sample.
+
+*Strip chart* switches back to a plain scrolling chart. *Overlaid* and *Stacked* switch between all channels on one
+chart and one strip per channel.
 
 ## Pressure maths
 
@@ -58,8 +78,8 @@ The defaults (`0.002421`, `-0.00842`) come from the old `config.yaml`.
 
 ## Roadmap
 
-1. Live data, CSV recording, settings (this version)
-2. Heart-monitor view: one sweep per pick cycle, with the last 10 sweeps fading behind it
+1. Live data, CSV recording, settings ✔
+2. Heart-monitor view and CSV replay ✔
 3. Recording scheduler on the web page
 4. "Get Latest Software" button (zip upload, then GitHub through the robot PC)
 5. Solenoid states from ROS1 (PP7) and ROS2 (PP18)

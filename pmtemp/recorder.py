@@ -57,7 +57,7 @@ class Recorder:
     def on_sample(self, sample):
         if self.active is None:
             return
-        t, pressures, vac, eject = sample
+        t, pressures, vac, eject, _pick = sample
         with self.lock:
             a = self.active
             if a is None:

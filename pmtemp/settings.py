@@ -12,13 +12,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_SLOPE = 0.002421
 DEFAULT_INTERCEPT = -0.00842
 NUM_CHANNELS = 10  # ADS1263 AIN0-AIN9
-ADC_MODES = ("auto", "hardware", "simulate")
+ADC_MODES = ("auto", "hardware", "simulate", "replay")
+FILE_RE = re.compile(r"^[\w .()\-]+\.csv$")
 SOLENOID_SOURCES = ("none", "ros1", "ros2")
 NAME_RE = re.compile(r"^[A-Za-z0-9_\-]{1,32}$")
 
 
 def data_dir():
     path = os.environ.get("PMTEMP_DATA") or os.path.join(ROOT, "data")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def replay_dir():
+    path = os.path.join(data_dir(), "replay")
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -36,11 +43,16 @@ DEFAULTS = {
     "http_port": 80,
     "sample_rate_hz": 100,
     "adc_mode": "auto",        # auto = real HAT if /dev/spidev0.0 exists, else simulator
+    "replay_file": "",         # CSV in <data>/replay used when adc_mode == "replay"
     "adc_rate_sps": 1200,
     "vref": 5.15,              # ADC reference (AVDD) in volts
     "vs": 5.0,                 # sensor supply in volts
     "channels": _default_channels(),
     "solenoid_source": "none",
+    "trigger_kpa": 10.0,       # pick detected when any channel drops this far below ambient
+    "sweep_s": 2.5,            # heart-monitor sweep length
+    "history_pct": 15,         # % of the heart-monitor width used for live history
+    "echoes": 10,              # faded previous sweeps kept on screen
     "record_minutes": 5,
     "retention_days": 30,
     "min_free_mb": 500,
@@ -68,6 +80,12 @@ def validate(s):
     if s["adc_mode"] not in ADC_MODES:
         raise ValueError(f"ADC mode must be one of {ADC_MODES}")
     out["adc_mode"] = s["adc_mode"]
+    replay = str(s.get("replay_file") or "").strip()
+    if replay and not FILE_RE.match(replay):
+        raise ValueError("Bad replay file name")
+    if out["adc_mode"] == "replay" and not replay:
+        raise ValueError("Pick a CSV file to replay")
+    out["replay_file"] = replay
     rate = _num(s["adc_rate_sps"], "ADC data rate", 2.5, 38400)
     match = [r for r in RATE_CODES if abs(r - rate) < 1e-6]
     if not match:
@@ -103,6 +121,10 @@ def validate(s):
     if s["solenoid_source"] not in SOLENOID_SOURCES:
         raise ValueError(f"Solenoid source must be one of {SOLENOID_SOURCES}")
     out["solenoid_source"] = s["solenoid_source"]
+    out["trigger_kpa"] = _num(s["trigger_kpa"], "Trigger drop", 1, 100)
+    out["sweep_s"] = _num(s["sweep_s"], "Sweep time", 0.5, 20)
+    out["history_pct"] = _num(s["history_pct"], "History width", 5, 50)
+    out["echoes"] = _num(s["echoes"], "Echoes", 0, 30, integer=True)
     out["record_minutes"] = _num(s["record_minutes"], "Recording length", 0.1, 240)
     out["retention_days"] = _num(s["retention_days"], "Keep recordings for", 1, 3650, integer=True)
     out["min_free_mb"] = _num(s["min_free_mb"], "Minimum free space", 0, 100000, integer=True)

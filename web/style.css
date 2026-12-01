@@ -63,6 +63,14 @@ main { max-width: 1400px; margin: 0 auto; padding: 14px 16px 40px; display: grid
 .chart-wrap { position: relative; height: min(52vh, 460px); min-height: 260px; }
 #chart { width: 100%; height: 100%; display: block; }
 
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button {
+  background: transparent; color: var(--muted); border-radius: 0;
+  padding: 5px 10px; font-weight: 500;
+}
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--panel-2); color: var(--text); }
+
 .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }
 .legend .item { display: flex; align-items: baseline; gap: 6px; min-width: 120px; }
 .legend .sw { width: 10px; height: 10px; border-radius: 2px; align-self: center; }

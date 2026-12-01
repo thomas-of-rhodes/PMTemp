@@ -1,5 +1,8 @@
 """The sampling loop: reads every enabled channel at the set rate and hands each
-sample to the live stream subscribers and the CSV recorder."""
+sample to the live stream subscribers and the CSV recorder.
+
+A sample is (time, [kPa per channel], vacuum 0/1/None, eject 0/1/None, pick_started).
+"""
 import collections
 import os
 import queue
@@ -7,7 +10,9 @@ import threading
 import time
 import traceback
 
-from .adc import ADS1263, SimADC
+from .adc import ADS1263, ReplayADC, SimADC
+from .settings import replay_dir
+from .trigger import TriggerDetector
 
 
 class Subscriber:
@@ -20,16 +25,18 @@ class Sampler:
         self.engine = engine
         self.lock = threading.Lock()
         self.subs = set()
-        self.history = collections.deque(maxlen=6000)
+        self.history = collections.deque(maxlen=6500)
         self.adc = None
         self.simulated = False
         self.mode = "starting"
+        self.replay_file = None
         self.error = None
-        self.channels = []          # enabled channel dicts in use
+        self.channels = []          # channel dicts in use (name, ain, calibration)
         self.gen = 0                # bumps whenever the channel set changes
         self.rate_target = 0.0
         self.rate_actual = 0.0
         self.overruns = 0
+        self.trigger = TriggerDetector(10.0, 100)
         self._reconfig = threading.Event()
         self._reconfig.set()
         self._stop = threading.Event()
@@ -67,14 +74,28 @@ class Sampler:
         mode = cfg["adc_mode"]
         if mode == "auto":
             mode = "hardware" if os.path.exists("/dev/spidev0.0") else "simulate"
-        self.mode = mode
+        cal = {c["ain"]: (c["slope"], c["intercept"]) for c in cfg["channels"]}
+        channels = [c for c in cfg["channels"] if c["enabled"]]
+        self.replay_file = None
         if mode == "simulate":
-            cal = {c["ain"]: (c["slope"], c["intercept"]) for c in cfg["channels"]}
-            self.adc = SimADC(cfg["vs"], cal)
+            adc = SimADC(cfg["vs"], cal)
+        elif mode == "replay":
+            adc = ReplayADC(os.path.join(replay_dir(), cfg["replay_file"]), cfg["vs"], cal)
+            # Replay drives the channel list: one channel per CSV pressure column.
+            channels = [dict(cfg["channels"][i], name=name, enabled=True)
+                        for i, name in enumerate(adc.names[:len(cfg["channels"])])]
+            self.replay_file = adc.file
         else:
-            self.adc = ADS1263(cfg["vref"], cfg["adc_rate_sps"])
-        self.simulated = self.adc.simulated
+            adc = ADS1263(cfg["vref"], cfg["adc_rate_sps"])
+        self.adc = adc
+        self.mode = mode
+        self.simulated = adc.simulated
         self.error = None
+        self.trigger = TriggerDetector(cfg["trigger_kpa"], cfg["sample_rate_hz"])
+        with self.lock:
+            self.channels = channels
+            self.history.clear()
+            self.gen += 1
 
     def _close(self):
         if self.adc is not None:
@@ -87,7 +108,7 @@ class Sampler:
     def _solenoids(self, t):
         if self.simulated:
             vac, eject = self.adc.solenoids(t)
-            return int(vac), int(eject)
+            return (None if vac is None else int(vac)), (None if eject is None else int(eject))
         return None, None  # ROS sources arrive in a later phase
 
     def _run(self):
@@ -100,10 +121,6 @@ class Sampler:
                 self._reconfig.clear()
                 cfg = self.engine.settings.get()
                 self._close()
-                with self.lock:
-                    self.channels = [c for c in cfg["channels"] if c["enabled"]]
-                    self.history.clear()
-                    self.gen += 1
                 self.rate_target = cfg["sample_rate_hz"]
                 retry_at = 0.0
 
@@ -116,19 +133,23 @@ class Sampler:
                 except Exception as e:
                     self.error = f"{type(e).__name__}: {e}"
                     print(f"[sampler] ADC open failed: {self.error}")
+                    with self.lock:
+                        self.channels = []
+                        self.gen += 1
                     retry_at = time.time() + 5
                     continue
                 next_t = time.perf_counter()
                 count, rate_t0 = 0, time.time()
 
-            if not self.channels:
+            channels = self.channels
+            if not channels:
                 self.rate_actual = 0.0
                 time.sleep(0.5)
                 continue
 
             period = 1.0 / cfg["sample_rate_hz"]
             try:
-                volts = [self.adc.read_channel(c["ain"]) for c in self.channels]
+                volts = [self.adc.read_channel(c["ain"]) for c in channels]
             except Exception as e:
                 self.error = f"{type(e).__name__}: {e}"
                 print(f"[sampler] read failed: {self.error}")
@@ -141,10 +162,11 @@ class Sampler:
             vs = cfg["vs"]
             pressures = [
                 round(((v / vs) - c["intercept"]) / c["slope"] + c["offset_kpa"], 3)
-                for v, c in zip(volts, self.channels)
+                for v, c in zip(volts, channels)
             ]
             vac, eject = self._solenoids(t)
-            sample = (t, pressures, vac, eject)
+            fired = self.trigger.update(pressures, vac)
+            sample = (t, pressures, vac, eject, fired)
 
             with self.lock:
                 self.history.append(sample)
