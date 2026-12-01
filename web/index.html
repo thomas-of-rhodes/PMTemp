@@ -59,6 +59,31 @@
       </div>
       <div class="progress"><div id="rec-bar"></div></div>
       <p id="rec-msg" class="muted"></p>
+
+      <label class="check">
+        <input type="checkbox" id="continuous">
+        <span>Record all the time</span>
+        <span class="muted small">new file every <input id="cont-split" type="number" min="5" max="240" step="5"> min</span>
+      </label>
+      <p id="cont-msg" class="muted small"></p>
+
+      <h3>Timetable</h3>
+      <p id="next-msg" class="next"></p>
+      <div class="table-wrap">
+        <table id="sched">
+          <thead><tr><th>On</th><th>Days</th><th>Start</th><th>Minutes</th><th>Only while picking</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="row sched-actions">
+        <button id="sched-add" class="ghost" type="button">+ Add slot</button>
+        <button id="sched-save" type="button">Save timetable</button>
+        <span id="sched-msg" class="muted small"></span>
+      </div>
+      <p class="muted small">"Only while picking" waits up to <input id="pick-wait" type="number" min="1" max="600" step="5"> min
+        for the robot to start picking, then records. If no picks come, the slot is skipped.</p>
+      <h3>Recent activity</h3>
+      <ul id="sched-log" class="log"></ul>
     </section>
 
     <section class="card">

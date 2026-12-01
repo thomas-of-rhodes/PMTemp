@@ -7,6 +7,7 @@ import time
 
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
+from .scheduler import Scheduler
 from .settings import ROOT, Settings
 
 # Settings that need the ADC re-opened (and any recording stopped) when changed.
@@ -40,11 +41,13 @@ class Engine:
         self.settings = Settings()
         self.recorder = Recorder(self)
         self.sampler = Sampler(self)
+        self.scheduler = Scheduler(self)
         self.started = time.time()
         self.version = read_version()
 
     def start(self):
         self.sampler.start()
+        self.scheduler.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
 
     def _housekeeping(self):
@@ -59,7 +62,7 @@ class Engine:
     def update_settings(self, patch):
         old, new = self.settings.update(patch)
         if any(old[k] != new[k] for k in RESTART_KEYS):
-            self.recorder.stop("settings changed")
+            self.recorder.stop_all("settings changed")
             self.sampler.reconfigure()
         else:
             self.sampler.trigger.threshold = new["trigger_kpa"]
@@ -88,5 +91,6 @@ class Engine:
             "picks": {"count": s.trigger.count, "trigger": s.trigger.source},
             "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa")},
             "recording": self.recorder.status(),
+            "schedule": self.scheduler.status(),
             "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6)},
         }

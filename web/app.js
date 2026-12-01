@@ -431,6 +431,9 @@ async function pollStatus() {
       $("#rec-msg").textContent = last ? `Last: ${last.name} (${last.why}, ${last.rows.toLocaleString()} rows)` : "";
     }
 
+    showSchedule(st);
+    if (rec.continuous) setPill("#pill-rec", rec.active ? `● REC ${fmtDuration(rec.elapsed_s)} + continuous` : "● REC continuous", "rec");
+
     const v = st.version;
     const source = a.error ? "error" : a.mode === "replay" ? `replay: ${a.replay_file}`
       : a.simulated ? "simulator" : "AD HAT (ADS1263)";
@@ -518,6 +521,111 @@ async function loadRecordings() {
   } catch (e) { /* status pill already shows connectivity */ }
 }
 
+// ---------------------------------------------------------------- timetable
+const DAYS = ["M", "T", "W", "T", "F", "S", "S"];
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+let schedule = [];
+
+function renderSchedule() {
+  const tb = $("#sched tbody");
+  tb.innerHTML = "";
+  if (!schedule.length) {
+    tb.innerHTML = `<tr><td colspan="6" class="muted">No slots. Press "Add slot".</td></tr>`;
+    return;
+  }
+  schedule.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td><input type="checkbox" data-k="enabled"></td>
+      <td><span class="days"></span></td>
+      <td><input type="time" data-k="start"></td>
+      <td><input type="number" min="0.1" max="240" step="0.5" data-k="minutes"></td>
+      <td><input type="checkbox" data-k="only_picking"></td>
+      <td><button type="button" class="link" title="Remove this slot">Remove</button></td>`;
+    const en = tr.querySelector('[data-k="enabled"]');
+    en.checked = r.enabled;
+    en.onchange = () => { r.enabled = en.checked; };
+    const st = tr.querySelector('[data-k="start"]');
+    st.value = r.start;
+    st.onchange = () => { r.start = st.value; };
+    const mi = tr.querySelector('[data-k="minutes"]');
+    mi.value = r.minutes;
+    mi.onchange = () => { r.minutes = mi.value; };
+    const op = tr.querySelector('[data-k="only_picking"]');
+    op.checked = r.only_picking;
+    op.onchange = () => { r.only_picking = op.checked; };
+    const days = tr.querySelector(".days");
+    DAYS.forEach((label, d) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.title = DAY_NAMES[d];
+      b.classList.toggle("on", r.days.includes(d));
+      b.onclick = () => {
+        r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d].sort();
+        b.classList.toggle("on", r.days.includes(d));
+      };
+      days.appendChild(b);
+    });
+    tr.querySelector(".link").onclick = () => { schedule.splice(i, 1); renderSchedule(); };
+    tb.appendChild(tr);
+  });
+}
+
+$("#sched-add").onclick = () => {
+  schedule.push({ enabled: true, days: [0, 1, 2, 3, 4], start: "08:00", minutes: 5, only_picking: true });
+  renderSchedule();
+};
+
+$("#sched-save").onclick = async () => {
+  const msg = $("#sched-msg");
+  try {
+    await post("/api/settings", { schedule, pick_wait_min: $("#pick-wait").value });
+    msg.textContent = "Saved.";
+    pollStatus();
+  } catch (e) { msg.textContent = `Not saved: ${e.message}`; }
+};
+
+async function saveContinuous() {
+  try {
+    await post("/api/settings", { continuous: $("#continuous").checked, continuous_split_min: $("#cont-split").value });
+    $("#cont-msg").textContent = "";
+    pollStatus();
+  } catch (e) {
+    $("#cont-msg").textContent = `Not saved: ${e.message}`;
+  }
+}
+$("#continuous").onchange = saveContinuous;
+$("#cont-split").onchange = saveContinuous;
+
+function fmtClock(ts) {
+  return new Date(ts * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function showSchedule(st) {
+  const sc = st.schedule, co = st.recording.continuous;
+  $("#cont-msg").textContent = co ? `Writing ${co.name}: ${co.rows.toLocaleString()} rows so far` : "";
+  const next = $("#next-msg");
+  if (sc.waiting) {
+    next.innerHTML = `<b>Waiting for picks</b> for the ${sc.waiting.label} (until ${fmtClock(sc.waiting.until)})`;
+  } else if (sc.next) {
+    const n = sc.next;
+    next.innerHTML = `Next: <b></b>`;
+    next.querySelector("b").textContent = `${n.text}, ${+n.minutes} min` + (n.only_picking ? ", once picking starts" : "");
+  } else {
+    next.textContent = "Nothing scheduled.";
+  }
+  const ul = $("#sched-log");
+  ul.innerHTML = "";
+  if (!sc.log.length) ul.innerHTML = `<li class="muted">Nothing yet</li>`;
+  for (const e of sc.log) {
+    const li = document.createElement("li");
+    const t = document.createElement("time");
+    t.textContent = fmtClock(e.at);
+    li.append(t, e.text);
+    ul.appendChild(li);
+  }
+}
+
 // ---------------------------------------------------------------- settings
 async function loadReplayFiles(selected) {
   const sel = $('[name="replay_file"]');
@@ -543,6 +651,11 @@ async function loadSettings() {
     if (s[el.name] !== undefined) el.value = String(s[el.name]);
   }
   if (!$("#rec-min").value) $("#rec-min").value = s.record_minutes;
+  schedule = JSON.parse(JSON.stringify(s.schedule));
+  renderSchedule();
+  $("#continuous").checked = s.continuous;
+  $("#cont-split").value = s.continuous_split_min;
+  $("#pick-wait").value = s.pick_wait_min;
 
   const tb = $("#chan-table tbody");
   tb.innerHTML = "";

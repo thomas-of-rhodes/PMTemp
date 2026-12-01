@@ -188,16 +188,22 @@ def make_handler(engine):
     return Handler
 
 
+class Server(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets a second copy silently share the port; refuse instead.
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+
 def serve(engine, port):
     handler = make_handler(engine)
     try:
-        httpd = ThreadingHTTPServer(("0.0.0.0", port), handler)
+        httpd = Server(("0.0.0.0", port), handler)
     except OSError as e:
         if port == 8080:
             raise
         print(f"[server] port {port} unavailable ({e}); falling back to 8080")
         port = 8080
-        httpd = ThreadingHTTPServer(("0.0.0.0", port), handler)
+        httpd = Server(("0.0.0.0", port), handler)
     httpd.daemon_threads = True
     print(f"[server] PMTemp listening on http://0.0.0.0:{port}/")
     httpd.serve_forever()

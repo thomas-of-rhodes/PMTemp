@@ -54,6 +54,13 @@ DEFAULTS = {
     "history_pct": 15,         # % of the heart-monitor width used for live history
     "echoes": 10,              # faded previous sweeps kept on screen
     "record_minutes": 5,
+    # Weekly timetable. days: 0 = Monday ... 6 = Sunday.
+    "schedule": [
+        {"enabled": True, "days": [0], "start": "08:00", "minutes": 5, "only_picking": True},
+    ],
+    "pick_wait_min": 60,       # how long an "only while picking" slot waits for picks
+    "continuous": False,       # record all the time, in back-to-back files
+    "continuous_split_min": 60,
     "retention_days": 30,
     "min_free_mb": 500,
 }
@@ -67,6 +74,35 @@ def _num(value, name, lo, hi, integer=False):
     if not lo <= number <= hi:
         raise ValueError(f"{name} must be between {lo} and {hi}")
     return number
+
+
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
+
+
+def _schedule(rules):
+    if not isinstance(rules, list) or len(rules) > 20:
+        raise ValueError("Schedule must be a list of up to 20 slots")
+    clean = []
+    for n, r in enumerate(rules, 1):
+        if not isinstance(r, dict):
+            raise ValueError(f"Schedule slot {n} is malformed")
+        try:
+            days = sorted({int(d) for d in r.get("days", [])})
+        except (TypeError, ValueError):
+            raise ValueError(f"Schedule slot {n}: bad days")
+        if not days or any(d < 0 or d > 6 for d in days):
+            raise ValueError(f"Schedule slot {n}: pick at least one day")
+        start = str(r.get("start", "")).strip()
+        if not TIME_RE.match(start):
+            raise ValueError(f"Schedule slot {n}: start time must be HH:MM")
+        clean.append({
+            "enabled": bool(r.get("enabled")),
+            "days": days,
+            "start": start,
+            "minutes": _num(r.get("minutes"), f"Schedule slot {n} length", 0.1, 240),
+            "only_picking": bool(r.get("only_picking")),
+        })
+    return clean
 
 
 def validate(s):
@@ -126,6 +162,10 @@ def validate(s):
     out["history_pct"] = _num(s["history_pct"], "History width", 5, 50)
     out["echoes"] = _num(s["echoes"], "Echoes", 0, 30, integer=True)
     out["record_minutes"] = _num(s["record_minutes"], "Recording length", 0.1, 240)
+    out["schedule"] = _schedule(s.get("schedule"))
+    out["pick_wait_min"] = _num(s["pick_wait_min"], "Wait for picks", 1, 600, integer=True)
+    out["continuous"] = bool(s.get("continuous"))
+    out["continuous_split_min"] = _num(s["continuous_split_min"], "Continuous file length", 5, 240, integer=True)
     out["retention_days"] = _num(s["retention_days"], "Keep recordings for", 1, 3650, integer=True)
     out["min_free_mb"] = _num(s["min_free_mb"], "Minimum free space", 0, 100000, integer=True)
     return out

@@ -1,4 +1,9 @@
-"""CSV recordings ("episodes") and their clean-up."""
+"""CSV recordings and their clean-up.
+
+Two kinds can run at once:
+- an *episode* (manual or scheduled): one file of a set length, named episode_<time>.csv
+- *continuous* recording: back-to-back files of a set length, named continuous_<time>.csv
+"""
 import csv
 import os
 import re
@@ -24,94 +29,147 @@ def safe_path(name):
     return os.path.join(recordings_dir(), name)
 
 
+class Recording:
+    def __init__(self, kind, names, minutes, reason, simulated):
+        now = datetime.now()
+        prefix = "continuous" if kind == "continuous" else "episode"
+        name = f"{prefix}_{now:%Y-%m-%d_%H-%M-%S}.csv"
+        n = 2
+        while os.path.exists(os.path.join(recordings_dir(), name)):
+            name = f"{prefix}_{now:%Y-%m-%d_%H-%M-%S}_{n}.csv"
+            n += 1
+        self.kind, self.name, self.reason = kind, name, reason
+        self.start = time.time()
+        self.duration = float(minutes) * 60
+        self.rows = 0
+        self.nch = len(names)
+        self.simulated = simulated
+        self.file = open(os.path.join(recordings_dir(), name), "w", newline="")
+        self.writer = csv.writer(self.file)
+        self.writer.writerow(["timestamp", "human_time", "reading_number", *names,
+                              "solenoid_vacuum", "solenoid_eject"])
+
+    def write(self, sample):
+        t, pressures, vac, eject, _pick = sample
+        self.rows += 1
+        self.writer.writerow([
+            f"{t - self.start:.4f}",
+            datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            self.rows, *pressures,
+            "" if vac is None else vac, "" if eject is None else eject,
+        ])
+
+    def info(self):
+        return {"name": self.name, "rows": self.rows, "reason": self.reason,
+                "elapsed_s": time.time() - self.start, "duration_s": self.duration,
+                "simulated": self.simulated}
+
+
 class Recorder:
     def __init__(self, engine):
         self.engine = engine
         self.lock = threading.Lock()
-        self.active = None
+        self.episode = None
+        self.continuous = None
         self.last = None
+
+    # -- control --
+    def _new(self, kind, minutes, reason):
+        channels = list(self.engine.sampler.channels)
+        if not channels:
+            raise RuntimeError("No channels are enabled")
+        rec = Recording(kind, [c["name"] for c in channels], minutes, reason,
+                        self.engine.sampler.simulated)
+        print(f"[recorder] started {rec.name} ({minutes} min, {reason})")
+        return rec
 
     def start(self, minutes, reason="manual"):
         with self.lock:
-            if self.active:
+            if self.episode:
                 raise RuntimeError("Already recording")
-            channels = list(self.engine.sampler.channels)
-            if not channels:
-                raise RuntimeError("No channels are enabled")
-            names = [c["name"] for c in channels]
-            now = datetime.now()
-            name = f"episode_{now:%Y-%m-%d_%H-%M-%S}.csv"
-            path = os.path.join(recordings_dir(), name)
-            f = open(path, "w", newline="")
-            writer = csv.writer(f)
-            writer.writerow(["timestamp", "human_time", "reading_number", *names,
-                             "solenoid_vacuum", "solenoid_eject"])
-            self.active = {
-                "file": f, "writer": writer, "name": name, "start": time.time(),
-                "duration": float(minutes) * 60, "rows": 0, "reason": reason,
-                "nch": len(names), "simulated": self.engine.sampler.simulated,
-            }
-            print(f"[recorder] started {name} ({minutes} min, {reason})")
-            return name
+            self.episode = self._new("episode", minutes, reason)
+            return self.episode.name
 
-    def on_sample(self, sample):
-        if self.active is None:
-            return
-        t, pressures, vac, eject, _pick = sample
+    def start_continuous(self, split_minutes):
         with self.lock:
-            a = self.active
-            if a is None:
-                return
-            if len(pressures) != a["nch"]:
-                self._finish("channels changed")
-                return
-            a["rows"] += 1
-            a["writer"].writerow([
-                f"{t - a['start']:.4f}",
-                datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-                a["rows"], *pressures,
-                "" if vac is None else vac, "" if eject is None else eject,
-            ])
-            if t - a["start"] >= a["duration"]:
-                self._finish("completed")
+            if not self.continuous:
+                self.continuous = self._new("continuous", split_minutes, "continuous")
 
     def stop(self, why="stopped"):
         with self.lock:
-            if self.active:
-                self._finish(why)
+            if self.episode:
+                self._finish("episode", why)
 
-    def _finish(self, why):
-        a, self.active = self.active, None
-        a["file"].close()
-        self.last = {"name": a["name"], "rows": a["rows"], "why": why, "at": time.time()}
-        print(f"[recorder] {a['name']} {why}, {a['rows']} rows")
+    def stop_continuous(self, why="stopped"):
+        with self.lock:
+            if self.continuous:
+                self._finish("continuous", why)
+
+    def stop_all(self, why):
+        with self.lock:
+            for kind in ("episode", "continuous"):
+                if getattr(self, kind):
+                    self._finish(kind, why)
+
+    # -- per sample (sampler thread) --
+    def on_sample(self, sample):
+        if self.episode is None and self.continuous is None:
+            return
+        with self.lock:
+            for kind in ("episode", "continuous"):
+                rec = getattr(self, kind)
+                if rec is None:
+                    continue
+                if len(sample[1]) != rec.nch:
+                    self._finish(kind, "channels changed")
+                    continue
+                rec.write(sample)
+                if sample[0] - rec.start >= rec.duration:
+                    self._finish(kind, "completed")
+                    if kind == "continuous":  # roll straight over into the next file
+                        try:
+                            self.continuous = self._new("continuous", rec.duration / 60, "continuous")
+                        except RuntimeError as e:
+                            print(f"[recorder] continuous stopped: {e}")
+
+    def _finish(self, kind, why):
+        rec = getattr(self, kind)
+        setattr(self, kind, None)
+        rec.file.close()
+        if kind == "episode":
+            self.last = {"name": rec.name, "rows": rec.rows, "why": why, "at": time.time()}
+        print(f"[recorder] {rec.name} {why}, {rec.rows} rows")
         cfg = self.engine.settings.get()
         threading.Thread(target=self.cleanup, args=(cfg["retention_days"], cfg["min_free_mb"]),
                          daemon=True).start()
 
+    # -- info --
     def status(self):
         with self.lock:
-            a = self.active
-            if a:
-                return {"active": True, "name": a["name"], "rows": a["rows"],
-                        "elapsed_s": time.time() - a["start"], "duration_s": a["duration"],
-                        "reason": a["reason"], "simulated": a["simulated"]}
-            return {"active": False, "last": self.last}
+            ep, co = self.episode, self.continuous
+            out = {"active": ep is not None, "last": self.last,
+                   "continuous": co.info() if co else None}
+            if ep:
+                out.update(ep.info())
+            return out
+
+    def active_names(self):
+        return {r.name for r in (self.episode, self.continuous) if r}
 
     def list(self):
-        active = self.active["name"] if self.active else None
+        active = self.active_names()
         items = []
         for entry in os.scandir(recordings_dir()):
             if entry.is_file() and FILE_RE.match(entry.name):
                 st = entry.stat()
                 items.append({"name": entry.name, "size": st.st_size, "mtime": st.st_mtime,
-                              "active": entry.name == active})
+                              "active": entry.name in active})
         items.sort(key=lambda x: x["mtime"], reverse=True)
         return items
 
     def delete(self, name):
         path = safe_path(name)
-        if self.active and self.active["name"] == name:
+        if name in self.active_names():
             raise RuntimeError("That recording is still in progress")
         os.remove(path)
 
