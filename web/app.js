@@ -12,6 +12,14 @@ let picks = [];           // recent pick start times
 let sweep = null;         // {t0} while the heart-monitor dot is sweeping
 let echoes = [];          // [{t0, pts}] finished sweeps, oldest first
 let paused = false;
+// Display delay (to line up with CCTV). Incoming data waits in `pending` until it is
+// `delayS` old, then is released into `rows` as if it had just arrived. Display only:
+// the Pi records exactly as before.
+let pending = [];         // rows received but not shown yet, oldest first
+let pendingPicks = [];
+let delayOn = pref("delayOn", "0") === "1";
+let delayS = Math.min(60, Math.max(0, parseFloat(pref("delayS", "3")) || 0));
+let clockOffsets = [];    // recent (newest Pi time - browser time) per batch
 let viewCfg = { sweep_s: 2.5, history_pct: 15, echoes: 10 };
 let view = pref("view", "heart");
 let layout = pref("layout", "overlay");
@@ -63,20 +71,79 @@ function connect() {
     const c = JSON.parse(e.data);
     channels = c.channels;
     rows = []; picks = []; echoes = []; sweep = null;
+    pending = []; pendingPicks = [];
     buildLegend();
   });
   es.addEventListener("data", (e) => {
     const d = JSON.parse(e.data);
     const n = channels.length + 3;
-    for (const r of d.rows) if (r.length === n) rows.push(r);
-    if (rows.length) latestT = rows[rows.length - 1][0];
-    for (const t of d.picks || []) onPick(t);
-    settleSweep();
-    const cut = idx(latestT - KEEP_S);
-    if (cut) rows.splice(0, cut);
+    for (const r of d.rows) if (r.length === n) pending.push(r);
+    for (const t of d.picks || []) pendingPicks.push(t);
+    if (pending.length) {
+      clockOffsets.push(pending[pending.length - 1][0] - Date.now() / 1000);
+      if (clockOffsets.length > 25) clockOffsets.shift();
+    }
+    release();
   });
   es.onerror = () => setPill("#pill-source", "reconnecting…", "bad");
 }
+
+// Pi time "now", estimated from the browser clock and recent batches.
+function piNow() {
+  return clockOffsets.length ? Date.now() / 1000 + Math.max(...clockOffsets) : Infinity;
+}
+
+// Move data that is old enough into the chart.
+function release() {
+  const cutoff = delayOn ? piNow() - delayS : Infinity;
+  let k = 0;
+  while (k < pending.length && pending[k][0] <= cutoff) k++;
+  if (k) {
+    for (let i = 0; i < k; i++) rows.push(pending[i]);
+    pending.splice(0, k);
+    latestT = rows[rows.length - 1][0];
+  }
+  let j = 0;
+  while (j < pendingPicks.length && pendingPicks[j] <= cutoff) onPick(pendingPicks[j++]);
+  if (j) pendingPicks.splice(0, j);
+  if (!k && !j) return;
+  settleSweep();
+  const cut = idx(latestT - KEEP_S);
+  if (cut) rows.splice(0, cut);
+}
+
+// ---------------------------------------------------------------- timestamp overlay
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+function fmtStamp(t) {
+  const d = new Date(t * 1000);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
+    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+}
+
+function updateClock() {
+  $("#clock-time").textContent = rows.length ? fmtStamp(latestT) : "--:--:--.---";
+  const mode = $("#clock-mode");
+  mode.textContent = delayOn ? `DELAYED ${delayS.toFixed(1)} s · NOT LIVE` : "LIVE";
+  mode.className = "clock-mode " + (delayOn ? "delayed" : "live");
+  $("#clock").classList.toggle("delayed", delayOn);
+}
+
+function applyDelay() {
+  $("#delay-on").checked = delayOn;
+  $("#delay-s").value = delayS;
+  $(".delay-ctl").classList.toggle("on", delayOn);
+  $(".chart-wrap").classList.toggle("delayed", delayOn);
+  savePref("delayOn", delayOn ? "1" : "0");
+  savePref("delayS", String(delayS));
+  release();      // turning it off (or shortening it) catches straight up
+  updateClock();
+}
+$("#delay-on").onchange = () => { delayOn = $("#delay-on").checked; applyDelay(); };
+$("#delay-s").onchange = () => {
+  const v = parseFloat($("#delay-s").value);
+  delayS = Math.min(60, Math.max(0, isFinite(v) ? v : 0));
+  applyDelay();
+};
 
 // ---------------------------------------------------------------- drawing helpers
 const canvas = $("#chart");
@@ -304,7 +371,9 @@ function drawStrip(g) {
 }
 
 function draw() {
+  release();
   if (!paused) {
+    updateClock();
     const g = geometry();
     ctx.clearRect(0, 0, g.W, g.H);
     drawGrid(g);
@@ -885,6 +954,7 @@ $("#update-zip").onchange = async (e) => {
 
 // ---------------------------------------------------------------- start
 applyView();
+applyDelay();
 connect();
 pollStatus();
 loadRecordings();
