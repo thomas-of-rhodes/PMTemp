@@ -117,11 +117,11 @@ const pad = (n, w = 2) => String(n).padStart(w, "0");
 function fmtStamp(t) {
   const d = new Date(t * 1000);
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
-    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 function updateClock() {
-  $("#clock-time").textContent = rows.length ? fmtStamp(latestT) : "--:--:--.---";
+  $("#clock-time").textContent = rows.length ? fmtStamp(latestT) : "--:--:--";
   const mode = $("#clock-mode");
   mode.textContent = delayOn ? `DELAYED ${delayS.toFixed(1)} s · NOT LIVE` : "LIVE";
   mode.className = "clock-mode " + (delayOn ? "delayed" : "live");
