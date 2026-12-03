@@ -186,15 +186,15 @@ details[open] summary::before { content: "▾ "; }
   /* over the plot, bottom right, just above the vac/blow lanes */
   position: absolute; right: 20px; bottom: 60px; z-index: 2;
   display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
-  padding: 6px 10px; border-radius: 6px;
+  padding: 4px 8px; border-radius: 5px;
   background: rgba(11, 15, 20, 0.88); border: 1px solid var(--line);
   pointer-events: none;
 }
 .clock.delayed { border-color: var(--warn); }
 .clock-time {
-  font: 600 20px/1.1 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font: 600 14px/1.1 ui-monospace, "Cascadia Mono", Consolas, monospace;
   font-variant-numeric: tabular-nums; color: var(--text);
 }
-.clock-mode { font-size: 11px; font-weight: 700; letter-spacing: .5px; }
+.clock-mode { font-size: 10px; font-weight: 700; letter-spacing: .5px; }
 .clock-mode.live { color: var(--accent); }
 .clock-mode.delayed { color: var(--warn); }
