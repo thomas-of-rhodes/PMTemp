@@ -42,6 +42,10 @@
             <option value="60">60 s</option>
           </select>
         </label>
+        <label class="delay-ctl" title="Hold the chart back to line up with CCTV that runs behind. Display only: recordings are not affected.">
+          <input id="delay-on" type="checkbox"> Delay
+          <input id="delay-s" type="number" min="0" max="60" step="0.1" value="3"> s
+        </label>
         <button id="pause" class="ghost" type="button">Pause</button>
       </div>
     </div>
@@ -186,6 +190,11 @@
     </details>
   </section>
 </main>
+
+<div id="clock" class="clock" title="Pi time of the newest point on the chart">
+  <span id="clock-mode" class="clock-mode live">LIVE</span>
+  <span id="clock-time" class="clock-time">--:--:--.---</span>
+</div>
 
 <script src="/static/app.js"></script>
 </body>
