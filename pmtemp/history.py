@@ -9,6 +9,7 @@ existed or cut off by a power cut.
 Times are seconds since 1970, as elsewhere in PMTemp.
 """
 import csv
+import gzip
 import json
 import os
 import re
@@ -20,6 +21,7 @@ from datetime import datetime
 from .csvformat import channel_columns, column
 from .settings import recordings_dir, replay_dir
 from .trigger import TriggerDetector
+from .workers import run
 
 NAME_TIME_RE = re.compile(r"(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)")
 INDEX_VERSION = 1
@@ -104,9 +106,7 @@ def build_index(path, trigger_kpa):
         human = column(header, "human_time")
         base = sku = first = last = None
         picks, rows, before = [], [], ""
-        for n, r in enumerate(reader):
-            if n % 1000 == 999:
-                time.sleep(0.005)  # leave the processor to the sampler
+        for r in reader:
             if len(r) != len(header):
                 continue
             try:
@@ -180,6 +180,21 @@ def read_rows(index, a, b):
     return rows
 
 
+def window_json(parts, a):
+    """The answer to a window request as gzipped JSON. parts: [(start, end, file)]."""
+    out = []
+    for s, e, f in parts:
+        try:
+            rows = read_rows(f, _from(s, a), e)
+        except OSError:  # deleted a moment ago
+            continue
+        if rows:
+            out.append({"file": f.name, "channels": f.channels, "sku": f.sku,
+                        "simulated": f.simulated, "start": s, "end": e, "rows": rows,
+                        "keep": os.path.exists(f.path[:-4] + ".keep")})
+    return gzip.compress(json.dumps({"segments": out}, separators=(",", ":")).encode(), 3)
+
+
 def pieces(files, a, b):
     """Split a..b into [(start, end, file)] so that each moment comes from one file
     only, even where a manual recording ran during continuous recording."""
@@ -247,7 +262,7 @@ class History:
                 return hit[1]
             index = FileIndex.load(path, size)
             if index is None:
-                index = build_index(path, self.engine.settings.get()["trigger_kpa"])
+                index = run(build_index, path, self.engine.settings.get()["trigger_kpa"])
                 if index is not None:
                     try:
                         index.save()
@@ -349,17 +364,10 @@ class History:
         return {"spans": spans, "picks": picks}
 
     def window(self, a, b, source=None):
-        """Every row between a and b, in segments that each come from one file."""
+        """Every row between a and b, in segments that each come from one file (gzipped JSON)."""
         if not 0 < b - a <= MAX_WINDOW_S:
             raise ValueError("Bad time range")
-        out = []
-        for s, e, f in pieces(self._between(a, b, source), a, b):
-            try:
-                rows = read_rows(f, _from(s, a), e)
-            except OSError:
-                continue
-            if rows:
-                out.append({"file": f.name, "channels": f.channels, "sku": f.sku,
-                            "simulated": f.simulated, "start": s, "end": e, "rows": rows,
-                            "keep": os.path.exists(f.path[:-4] + ".keep")})
-        return {"segments": out}
+        # The pick times aren't needed to read rows, so don't send them to the worker
+        parts = [(s, e, FileIndex(f.path, f.base, f.start, f.end, f.channels, (), f.sku))
+                 for s, e, f in pieces(self._between(a, b, source), a, b)]
+        return run(window_json, parts, a) if parts else window_json([], a)

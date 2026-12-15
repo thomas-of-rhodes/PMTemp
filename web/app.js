@@ -415,8 +415,14 @@ let recsSignature = null;
 async function loadRecordings() {
   try {
     const list = await (await fetch("/api/recordings")).json();
-    const sig = JSON.stringify(list.map((f) => [f.name, f.size, f.active, f.keep]));
-    if (sig === recsSignature) return;  // unchanged: don't reload the previews
+    // A file being recorded grows all the time: only its size cell needs to change. Anything
+    // more would make the Pi send the whole list of previews again every few seconds.
+    for (const f of list) {
+      const cell = f.active && document.getElementById(`size:${f.name}`);
+      if (cell) cell.textContent = fmtSize(f.size);
+    }
+    const sig = JSON.stringify(list.map((f) => [f.name, f.active ? 0 : f.size, f.active, f.keep]));
+    if (sig === recsSignature) return;
     recsSignature = sig;
     const tb = $("#recs tbody");
     tb.innerHTML = "";
@@ -447,7 +453,7 @@ async function loadRecordings() {
         link.appendChild(img);
         prev.appendChild(link);
       }
-      const size = document.createElement("td"); size.className = "num"; size.textContent = fmtSize(f.size);
+      const size = document.createElement("td"); size.className = "num"; size.textContent = fmtSize(f.size); size.id = `size:${f.name}`;
       const when = document.createElement("td"); when.textContent = new Date(f.mtime * 1000).toLocaleString();
       const act = document.createElement("td");
       if (f.start) {

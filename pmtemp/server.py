@@ -29,11 +29,11 @@ def make_handler(engine):
             pass  # keep the journal quiet; errors are printed where they happen
 
         # -- helpers --
-        def _send(self, code, body, ctype, extra=None):
+        def _send(self, code, body, ctype, extra=None, cache="no-store"):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -64,7 +64,10 @@ def make_handler(engine):
             if what == "day":
                 return self._json_zip(h.overview(a, b, source))
             if what == "window":
-                return self._json_zip(h.window(a, b, source))
+                body = h.window(a, b, source)  # already zipped
+                if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                    return self._send(200, body, "application/json", {"Content-Encoding": "gzip"})
+                return self._send(200, gzip.decompress(body), "application/json")
             self._error(404, "Not found")
 
         def _error(self, code, message):
@@ -75,14 +78,14 @@ def make_handler(engine):
             raw = self.rfile.read(length) if length else b"{}"
             return json.loads(raw or b"{}")
 
-        def _file(self, path, ctype=None, download_name=None):
+        def _file(self, path, ctype=None, download_name=None, cache="no-store"):
             with open(path, "rb") as f:
                 body = f.read()
             extra = {}
             if download_name:
                 extra["Content-Disposition"] = f'attachment; filename="{download_name}"'
             ctype = ctype or TYPES.get(os.path.splitext(path)[1], "application/octet-stream")
-            self._send(200, body, ctype, extra)
+            self._send(200, body, ctype, extra, cache)
 
         # -- routes --
         def do_GET(self):
@@ -113,7 +116,8 @@ def make_handler(engine):
                     svg = engine.recorder.thumbnail(unquote(path[len("/thumb/"):]))
                     if not svg:
                         return self._error(404, "No thumbnail yet")
-                    self._file(svg, "image/svg+xml")
+                    # The page adds ?v=<saved time>, so a thumbnail never changes under its address
+                    self._file(svg, "image/svg+xml", cache="max-age=604800, immutable")
                 elif path.startswith("/recordings/"):
                     name = unquote(path[len("/recordings/"):])
                     file_path = safe_path(name)

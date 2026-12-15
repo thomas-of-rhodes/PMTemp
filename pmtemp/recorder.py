@@ -31,6 +31,7 @@ from .csvformat import META
 from .history import FileIndex, index_path, start_from_name
 from .settings import recordings_dir, robot_code
 from .thumb import make_thumb, thumb_path
+from .workers import run
 
 FILE_RE = re.compile(r"^[\w.\-]+\.csv$")
 SKU_IN_NAME_RE = re.compile(r"__([\w.\-]+)\.csv$")
@@ -300,7 +301,7 @@ class Recorder:
         def after():  # off the sampler thread: draw the thumbnail, then tidy old files
             index.save()
             try:
-                make_thumb(path)
+                run(make_thumb, path)
             except Exception as e:
                 print(f"[recorder] thumbnail for {rec.name} failed: {e}")
             self.cleanup(cfg["retention_days"], cfg["min_free_mb"])
@@ -315,7 +316,7 @@ class Recorder:
             return None
         svg = thumb_path(path)
         if not os.path.isfile(svg) or os.path.getmtime(svg) < os.path.getmtime(path):
-            svg = make_thumb(path)
+            svg = run(make_thumb, path)
         return svg
 
     # -- info --
@@ -349,13 +350,15 @@ class Recorder:
     def list(self):
         active = self.active_names()
         items = []
-        for entry in os.scandir(recordings_dir()):
+        entries = list(os.scandir(recordings_dir()))
+        kept = {e.name[:-5] for e in entries if e.name.endswith(".keep")}
+        for entry in entries:
             if entry.is_file() and FILE_RE.match(entry.name):
                 st = entry.stat()
                 items.append({"name": entry.name, "size": st.st_size, "mtime": st.st_mtime,
                               "active": entry.name in active, "sku": sku_from_name(entry.name),
                               "start": start_from_name(entry.name),
-                              "keep": os.path.exists(keep_path(entry.path))})
+                              "keep": entry.name[:-4] in kept})
         items.sort(key=lambda x: x["mtime"], reverse=True)
         return items
 

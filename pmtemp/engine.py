@@ -52,6 +52,7 @@ class Engine:
         self.updater = Updater(self)
         self.solenoids = Solenoids(self)
         self.started = time.time()
+        self._usage = (0, 0, 0)    # when, bytes, files in the recordings folder
         self.version = read_version()
 
     def start(self):
@@ -84,11 +85,17 @@ class Engine:
         s = self.sampler
         rec_dir = recordings_dir()
         disk = shutil.disk_usage(rec_dir)
-        rec_bytes, rec_files = 0, 0
-        for entry in os.scandir(rec_dir):
-            if entry.is_file():
-                rec_bytes += entry.stat().st_size
-                rec_files += entry.name.endswith(".csv")
+        # Every open page asks for this each 1.5 s, so don't look at every file every time
+        if time.time() - self._usage[0] > 15:
+            rec_bytes, rec_files = 0, 0
+            for entry in os.scandir(rec_dir):
+                try:
+                    rec_bytes += entry.stat().st_size
+                    rec_files += entry.name.endswith(".csv")
+                except OSError:  # deleted a moment ago
+                    pass
+            self._usage = (time.time(), rec_bytes, rec_files)
+        _, rec_bytes, rec_files = self._usage
         return {
             "pikpak": cfg["pikpak_name"],
             "unnamed": cfg["pikpak_name"] == DEFAULT_NAME,

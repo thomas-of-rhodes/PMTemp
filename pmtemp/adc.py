@@ -104,7 +104,11 @@ class ADS1263:
         self.wreg(self.REG_INPMUX, (ain << 4) | self.AINCOM)
         self._cmd(self.CMD_START1)
         deadline = time.perf_counter() + max(0.05, 20.0 / self.rate_sps)
+        time.sleep(0.6 / self.rate_sps)  # can't be ready sooner, so don't spend the time asking
         while True:
+            # Note the time before looking. Other threads can hold this one up for longer
+            # than the deadline, with the answer ready all along, so always look once more.
+            expired = time.perf_counter() > deadline
             if self.drdy.get() == 0:
                 self._cs(0)
                 self.spi.write([self.CMD_RDATA1])
@@ -112,7 +116,7 @@ class ADS1263:
                 self._cs(1)
                 if buf[0] & 0x40:  # ADC1 new-data flag
                     break
-            if time.perf_counter() > deadline:
+            if expired:
                 raise TimeoutError(f"ADS1263 timed out on AIN{ain}")
         data = buf[1:5]
         if (sum(data) + 0x9B) & 0xFF != buf[5]:

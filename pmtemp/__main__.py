@@ -9,6 +9,9 @@ from .server import serve
 
 def main():
     sys.stdout.reconfigure(line_buffering=True)
+    # Let a waiting thread in after 0.5 ms rather than 5: the sampler has to win its turn back
+    # after every system call, so this decides how far a busy web thread can hold it up.
+    sys.setswitchinterval(0.0005)
     engine = Engine()
     engine.start()
     port = int(os.environ.get("PMTEMP_PORT") or engine.settings.get()["http_port"])
