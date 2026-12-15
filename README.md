@@ -105,14 +105,19 @@ Labels are worked out when you look, so changing the limit relabels old picks to
 Being tried out on PP6. **Off by default.** With *Advanced mode* (in Settings) off, the camera is never contacted and nothing about
 photos shows.
 
-Just after each release (0.5 s, or up to four times you choose), the Pi takes a picture from a Reolink camera, keeps only the region you drew,
-straightens it and saves it at about 8 KB. The full picture is thrown away. In History, switch the tiles between *Trace* and *Photo*. The open pick
+Just after each release (0.5 s, or up to four times you choose), the Pi saves a picture at under 10 KB, from one of two sources:
+
+- **QC Camera Feed**: the robot's own view straight down into the tray (`http://2.2.2.105:5000/display_crop_feed` on PP6). It's cropped already and needs no login.
+- **Reolink Camera Feed**: a CCTV camera. Only the region you draw is kept, straightened; the full picture is thrown away.
+
+Switching between them keeps both setups. The Pi is only connected while picking is being recorded. In History, switch the tiles between *Trace* and *Photo*. The open pick
 shows its photos under the chart, next to one from after the pick before.
 
-To set it up: turn on Advanced mode, then under **Placement photos** on the live page fill in the camera's address and a user (a view-only one is best),
+To set it up, turn on Advanced mode and open **Placement photos** on the live page. For the QC Camera Feed, choose it and press *Save and take photos*.
+For the Reolink Camera Feed, fill in the camera's address and a user (a view-only one is best),
 press *Save and show the picture*, drag the corners onto the crate, *Try it*, and *Save region*.
 
-- **Address:** paste a full `rtsp://user:password@2.2.2.6:554/Preview_01_sub`, and the user and password are split off. Use the low-resolution `_sub`
+- **Reolink address:** paste a full `rtsp://user:password@2.2.2.6:554/Preview_01_sub`, and the user and password are split off. Use the low-resolution `_sub`
   stream, as the full one is a lot of work for a Pi. `ffmpeg` (on PP6 already) reads it, only while picking is being recorded, and the last 8 s are held in memory.
   `http://2.2.2.6` also works: the camera is then asked for a snapshot each time.
 - VPN names such as `2-2-2-6.pikpak006.leapautomation.com` don't work from the Pi, so they're turned into `2.2.2.6`.

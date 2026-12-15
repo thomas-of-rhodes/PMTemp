@@ -12,6 +12,9 @@ function fillCamera(s) {        // called with the settings, by app.js
   if (camLoaded) return;        // don't overwrite what is being typed
   camLoaded = true;
   $("#cam-on").checked = s.photos;
+  $("#cam-source").value = s.photo_source;
+  $("#feed-url").value = s.feed_url;
+  showSource();
   $("#cam-url").value = s.camera_url;
   $("#cam-user").value = s.camera_user;
   $("#cam-password").placeholder = s.camera_password_set ? "saved, leave blank to keep" : "";
@@ -32,8 +35,20 @@ function showCamera(p) {        // called with the status, by app.js
   $("#cam-status").textContent = text;
 }
 
+const isFeed = () => $("#cam-source").value === "feed";
+
+function showSource() {         // the feed needs no login and no region
+  document.querySelectorAll(".for-feed").forEach((el) => el.classList.toggle("hidden", !isFeed()));
+  document.querySelectorAll(".for-camera").forEach((el) => el.classList.toggle("hidden", isFeed()));
+  $("#cam-connect").textContent = isFeed() ? "Save and take photos" : "Save and show the picture";
+  $("#cam-region").classList.add("hidden");
+  $("#feed-shot").replaceChildren();
+}
+$("#cam-source").onchange = () => { showSource(); camSay("Not saved yet."); };
+
 async function saveCamera(extra) {
-  const patch = { photos: $("#cam-on").checked, camera_url: $("#cam-url").value.trim(), camera_user: $("#cam-user").value.trim(),
+  const patch = { photos: $("#cam-on").checked, photo_source: $("#cam-source").value,
+    feed_url: $("#feed-url").value.trim(), camera_url: $("#cam-url").value.trim(), camera_user: $("#cam-user").value.trim(),
     photo_delays: $("#cam-delays").value, ...extra };
   if ($("#cam-password").value) patch.camera_password = $("#cam-password").value;
   const s = await post("/api/settings", patch);
@@ -62,7 +77,14 @@ async function camBusy(button, text, fn) {
 
 $("#cam-form").onsubmit = (e) => {
   e.preventDefault();
-  camBusy($("#cam-connect"), "Asking the camera for a picture…", async () => {
+  camBusy($("#cam-connect"), "Asking for a picture…", async () => {
+    if (isFeed()) {
+      await saveCamera({ photos: true });
+      $("#feed-shot").replaceChildren(await fetchPicture("/api/camera/preview"));
+      camSay("Saved. This is the QC Camera Feed right now. A photo will be taken after each placement.");
+      pollStatus();
+      return;
+    }
     await saveCamera({});
     camPicture = await fetchPicture("/api/camera/preview");
     $("#cam-region").classList.remove("hidden");
@@ -80,6 +102,7 @@ $("#cam-try").onclick = () => camBusy($("#cam-try"), "Taking a photo…", async 
 $("#cam-save").onclick = () => camBusy($("#cam-save"), "Saving…", async () => {
   $("#cam-on").checked = true;
   await saveCamera({ photo_region: camRegion, photos: true });
+  $("#cam-region").classList.remove("hidden");
   camSay("Saved. A photo will be taken after each placement.");
   pollStatus();
 });
@@ -87,7 +110,7 @@ $("#cam-save").onclick = () => camBusy($("#cam-save"), "Saving…", async () => 
 $("#cam-on").onchange = () => camBusy($("#cam-on"), "Saving…", async () => {
   const on = $("#cam-on").checked;
   const s = await post("/api/settings", { photos: on });
-  camSay(on && !s.photo_region ? "Now set up the camera below." : "");
+  camSay(on && s.photo_source === "camera" && !s.photo_region ? "Now set up the camera below." : "");
   pollStatus();
 });
 

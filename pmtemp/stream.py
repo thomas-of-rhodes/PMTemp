@@ -1,6 +1,6 @@
-"""Keeps the last few seconds of a camera's RTSP stream, so a photo can be taken of any moment in them.
+"""Keeps the last few seconds of a camera's stream, so a photo can be taken of any moment in them.
 
-ffmpeg reads the stream in a process of its own at low priority, and hands over 10 small JPEGs a
+For RTSP, ffmpeg reads the stream in a process of its own at low priority, and hands over 10 small JPEGs a
 second, which are only kept in memory. Meant for a camera's low-resolution "sub" stream: the
 full one would be a lot of work for a Pi.
 
@@ -8,11 +8,14 @@ It only runs while something wants pictures. A frame's time is when it reached u
 shows is slightly earlier.
 """
 import collections
+import http.client
 import os
 import shutil
 import subprocess
 import threading
 import time
+import urllib.error
+import urllib.request
 from urllib.parse import quote, urlsplit
 
 FPS = 10
@@ -20,7 +23,7 @@ KEEP_S = 8
 STALL_S = 12         # no frame for this long: start again
 MAX_FRAME = 3_000_000
 RETRY_S = (3, 10, 30, 60)
-FRAME_END = b"\xff\xd9"
+FRAME_START, FRAME_END = b"\xff\xd8", b"\xff\xd9"
 
 
 class CameraError(Exception):
@@ -62,12 +65,12 @@ class StreamCamera:
                 for t, jpeg in self.frames:
                     if t >= when:
                         if t > when + 1:
-                            raise CameraError("the camera's stream wasn't running at that moment")
+                            raise CameraError("the stream wasn't running at that moment")
                         return jpeg, t
                 left = limit - time.time()
                 if left <= 0 or self.refused or self.closed:
                     raise (LoginRefused if self.refused else CameraError)(
-                        self.error or "the camera's stream hasn't started yet")
+                        self.error or "the stream hasn't started yet")
                 self.new.wait(min(left, 0.5))
 
     def snapshot(self):
@@ -83,7 +86,7 @@ class StreamCamera:
         with self.new:
             while not self.frames or self.frames[-1][0] < t:
                 if self.error or self.closed or time.time() > t + 15:
-                    raise (LoginRefused if self.refused else CameraError)(self.error or "no picture from the camera's stream")
+                    raise (LoginRefused if self.refused else CameraError)(self.error or "no picture from the stream")
                 self.new.wait(0.5)
             return self.frames[-1][1], t, self.frames[-1][0]
 
@@ -133,6 +136,22 @@ class StreamCamera:
             self.hurry.clear()
         self._stop()
 
+    def _split(self, data):
+        """Keeps the whole JPEGs in data. Returns (what is left over, whether there were any)."""
+        found = False
+        while True:
+            end = data.find(FRAME_END)
+            if end < 0:
+                return (data if len(data) < MAX_FRAME else b""), found
+            start = data.find(FRAME_START, 0, end)
+            jpeg, data = data[start:end + 2] if start >= 0 else b"", data[end + 2:]
+            if jpeg:
+                found = True
+                with self.new:
+                    self.frames.append((time.time(), jpeg))
+                    self.error = None
+                    self.new.notify_all()
+
     def _read(self):
         """Runs ffmpeg until it ends or isn't wanted. Returns whether there were any pictures."""
         got = False
@@ -166,20 +185,9 @@ class StreamCamera:
             chunk = proc.stdout.read(65536)
             if not chunk:
                 break
-            data += chunk
-            while True:
-                end = data.find(FRAME_END)
-                if end < 0:
-                    break
-                jpeg, data = data[:end + 2], data[end + 2:]
-                if jpeg[:2] == b"\xff\xd8":
-                    beat[0] = time.time()
-                    with self.new:
-                        self.frames.append((beat[0], jpeg))
-                        self.error, got = None, True
-                        self.new.notify_all()
-            if len(data) > MAX_FRAME:
-                data = b""
+            data, found = self._split(data + chunk)
+            if found:
+                beat[0], got = time.time(), True
         proc.wait()
         ears.join(1)
         proc.stdout.close()
@@ -190,4 +198,29 @@ class StreamCamera:
                           else "the camera has no stream at that address" if "404" in text
                           else "can't reach the camera" if any(w in text for w in ("refused", "timed out", "No route", "resolve", "unreachable"))
                           else "the camera's stream stopped")
+        return got
+
+
+class FeedCamera(StreamCamera):
+    """The same for a feed of JPEGs over http ("MJPEG"), such as the robot's QC Camera Feed."""
+
+    def __init__(self, url):
+        super().__init__(url, "", "")
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def _read(self):
+        got, data = False, b""
+        try:
+            with self.opener.open(self.url, timeout=5) as r:
+                while self._wanted():
+                    chunk = r.read1(65536)
+                    if not chunk:
+                        break
+                    data, found = self._split(data + chunk)
+                    got = got or found
+            self.error = "the QC Camera Feed stopped" if got else "there are no pictures at that address"
+        except urllib.error.HTTPError as e:
+            self.error = f"the QC Camera Feed answered with error {e.code}"
+        except (OSError, http.client.HTTPException) as e:
+            self.error = f"no answer from the QC Camera Feed ({getattr(e, 'reason', None) or e or type(e).__name__})"
         return got

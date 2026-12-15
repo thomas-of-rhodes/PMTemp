@@ -1,7 +1,7 @@
-"""A tiny photo of each placement, from a Reolink camera.
+"""A tiny photo of each placement, from the robot's QC Camera Feed or the Reolink Camera Feed.
 
-Shortly after the product is released, a picture is taken: from the camera's stream if its
-address is rtsp:// (see stream.py), or by asking it for a snapshot if it's http://. Only the region
+Shortly after the product is released, a picture is taken: from a stream (see stream.py), or
+by asking a camera for a snapshot if its address is http://. Of the Reolink picture, only the region
 that was drawn on the live page is kept: cropped, straightened and shrunk to a few KB. The
 full picture is thrown away.
 
@@ -31,12 +31,13 @@ from datetime import datetime
 from urllib.parse import quote
 
 from .settings import _region, photos_dir, recordings_dir, temp_dir
-from .stream import CameraError, LoginRefused, StreamCamera
+from .stream import CameraError, FeedCamera, LoginRefused, StreamCamera
 from .workers import run
 
 TIMEOUT_S = 4
 LATE_S = 1.0             # give up on a photo that would be this much too late
 LONG_SIDE = 200          # pixels
+WHOLE = [[0, 0], [1, 0], [1, 1], [0, 1]]   # the QC Camera Feed is cropped already
 QUALITY = 72
 SAME_PICK_MS = 5
 MAX_BYTES = 20_000_000
@@ -207,16 +208,17 @@ class Photos:
     def configure(self, cfg, again=False):
         """again: the password was just entered, so a refused login may be tried again."""
         with self.cfg_lock:
-            who = (cfg["camera_url"], cfg["camera_user"], cfg["camera_password"])
+            feed = cfg["photo_source"] == "feed"
+            who = (cfg["feed_url"],) if feed else (cfg["camera_url"], cfg["camera_user"], cfg["camera_password"])
             if who != self.config or again:
                 old, self.config = self.camera, who
-                kind = StreamCamera if cfg["camera_url"].startswith("rtsp") else Camera
-                self.camera = kind(*who) if cfg["camera_url"] else None
+                kind = FeedCamera if feed else StreamCamera if who[0].startswith("rtsp") else Camera
+                self.camera = kind(*who) if who[0] else None
                 self.error = None
                 if old:
                     threading.Thread(target=old.logout, daemon=True).start()
             self.advanced = cfg["advanced"]     # off: the camera is left alone
-            self.on = bool(self.advanced and cfg["photos"] and self.camera and cfg["photo_region"] and self.tool)
+            self.on = bool(self.advanced and cfg["photos"] and self.camera and (feed or cfg["photo_region"]) and self.tool)
             if not self.on and isinstance(self.camera, StreamCamera):
                 self.camera.rest()
 
@@ -257,7 +259,8 @@ class Photos:
                         t1 = t0
                     else:
                         body, t0, t1 = camera.snapshot()
-                    self.crops.put_nowait((body, cfg["photo_region"], pick_t, t0 - t, t1 - t0))
+                    region = WHOLE if isinstance(camera, FeedCamera) else cfg["photo_region"]
+                    self.crops.put_nowait((body, region, pick_t, t0 - t, t1 - t0))
                 except queue.Full:
                     self.missed += 1
                 except Exception as e:
@@ -293,7 +296,7 @@ class Photos:
         if not self.advanced:
             raise ValueError("Advanced mode is off")
         if self.camera is None:
-            raise ValueError("Fill in the camera's address first")
+            raise ValueError("Fill in the address first")
         if not self.tool:
             raise ValueError("This Pi has no tool to crop pictures (Python's Pillow)")
         try:

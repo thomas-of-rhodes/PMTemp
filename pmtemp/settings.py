@@ -99,6 +99,8 @@ DEFAULTS = {
     "weak_pct": 80,            # a channel is weak below this % of the run's best vacuum
     "advanced": False,         # features still being tried out: for now, photos of placements
     "photos": False,           # take a small photo after each placement
+    "photo_source": "camera",  # or "feed"
+    "feed_url": "http://2.2.2.105:5000/display_crop_feed",  # QC Camera Feed: JPEGs, cropped already
     "camera_url": "",          # a Reolink camera: rtsp://2.2.2.6:554/Preview_01_sub or http://2.2.2.6
     "camera_user": "",
     "camera_password": "",     # never sent to the page: see public()
@@ -146,12 +148,10 @@ def _region(value):
 VPN_NAME_RE = re.compile(r"(?<=://)(\d+)-(\d+)-(\d+)-(\d+)\.pikpak(\d+)\.leapautomation\.com", re.I)
 
 
-def _camera(url, robot):
-    """Checks a camera's address. The VPN's names work from a laptop but not from the Pi, which is
+def _local(url, robot):
+    """The VPN's names work from a laptop but not from the Pi, which is
     on the robot's own network, so they're turned into the address there."""
-    if not url:
-        return ""
-    if "://" not in url:
+    if url and "://" not in url:
         url = "http://" + url
     m = VPN_NAME_RE.search(url)
     if m:
@@ -159,6 +159,20 @@ def _camera(url, robot):
         if here and int(here[0]) != int(m[5]):
             raise ValueError(f"That camera is on PikPak {int(m[5])}, but this is {robot}")
         url = VPN_NAME_RE.sub(".".join(m.group(1, 2, 3, 4)), url)
+    return url
+
+
+def _feed(url, robot):
+    url = _local(url, robot)
+    if url and not re.match(r"^https?://[\w.\-]+(:\d+)?(/[\w./\-?=&%]*)?$", url):
+        raise ValueError("QC Camera Feed address must look like http://2.2.2.105:5000/display_crop_feed")
+    return url
+
+
+def _camera(url, robot):
+    url = _local(url, robot)
+    if not url:
+        return ""
     if url.lower().startswith("http"):
         url = url.rstrip("/")
     if not re.match(r"^(https?://[\w.\-]+(:\d+)?|rtsps?://[\w.\-]+(:\d+)?/[\w./\-?=&%]+)$", url):
@@ -255,6 +269,10 @@ def validate(s):
     out["continuous_idle_min"] = _num(s["continuous_idle_min"], "Idle time before stopping", 1, 240, integer=True)
     out["advanced"] = bool(s.get("advanced"))
     out["photos"] = bool(s.get("photos"))
+    if s["photo_source"] not in ("camera", "feed"):
+        raise ValueError("Photos come from the QC Camera Feed or the Reolink Camera Feed")
+    out["photo_source"] = s["photo_source"]
+    out["feed_url"] = _feed(str(s.get("feed_url") or "").strip(), name)
     out["camera_url"] = _camera(str(s.get("camera_url") or "").strip(), name)
     out["camera_user"] = str(s.get("camera_user") or "").strip()[:64]
     out["camera_password"] = str(s.get("camera_password") or "")[:128]

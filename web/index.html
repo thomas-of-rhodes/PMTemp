@@ -109,14 +109,19 @@
   <section class="card hidden" id="camera-card">
     <details id="camera">
       <summary><h2>Placement photos</h2> <span id="cam-status" class="muted small"></span></summary>
-      <p class="muted small">A tiny photo of the crates just after each placement, shown beside the pick in History. Only the
+      <p class="muted small">A tiny photo of the crates just after each placement, shown beside the pick in History. From the Reolink Camera Feed, only the
         region you draw is kept. Photos are deleted along with the recordings.</p>
       <label class="check"><input type="checkbox" id="cam-on"> <span>Take photos</span></label>
       <form id="cam-form" autocomplete="off">
         <div class="fields">
-          <label>Camera address (a full rtsp:// one can be pasted) <input id="cam-url" type="text" placeholder="rtsp://2.2.2.6:554/Preview_01_sub"></label>
-          <label>Camera user (view-only is best) <input id="cam-user" type="text" autocomplete="off"></label>
-          <label>Camera password <input id="cam-password" type="password" autocomplete="new-password"></label>
+          <label>Pictures from <select id="cam-source">
+            <option value="feed">QC Camera Feed</option>
+            <option value="camera">Reolink Camera Feed</option>
+          </select></label>
+          <label class="for-feed">QC Camera Feed address <input id="feed-url" type="text" placeholder="http://2.2.2.105:5000/display_crop_feed"></label>
+          <label class="for-camera">Reolink Camera Feed address (a full rtsp:// one can be pasted) <input id="cam-url" type="text" placeholder="rtsp://2.2.2.6:554/Preview_01_sub"></label>
+          <label class="for-camera">Camera user (view-only is best) <input id="cam-user" type="text" autocomplete="off"></label>
+          <label class="for-camera">Camera password <input id="cam-password" type="password" autocomplete="new-password"></label>
           <label>Seconds after release, up to 4 <input id="cam-delays" type="text" placeholder="0.5"></label>
         </div>
         <div class="row">
@@ -124,6 +129,7 @@
           <span id="cam-msg" class="muted"></span>
         </div>
       </form>
+      <div id="feed-shot" class="cam-result"></div>
       <div id="cam-region" class="cam-region hidden">
         <canvas id="cam-canvas"></canvas>
         <div>
