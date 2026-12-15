@@ -105,18 +105,23 @@ Labels are worked out when you look, so changing the limit relabels old picks to
 Being tried out on PP6. **Off by default.** With *Advanced mode* (in Settings) off, the camera is never contacted and nothing about
 photos shows.
 
-Just after each release (0.5 s, or up to four times you choose), the Pi asks a Reolink camera for a snapshot, keeps only the region you drew,
+Just after each release (0.5 s, or up to four times you choose), the Pi takes a picture from a Reolink camera, keeps only the region you drew,
 straightens it and saves it at about 8 KB. The full picture is thrown away. In History, switch the tiles between *Trace* and *Photo*. The open pick
 shows its photos under the chart, next to one from after the pick before.
 
 To set it up: turn on Advanced mode, then under **Placement photos** on the live page fill in the camera's address and a user (a view-only one is best),
 press *Save and show the picture*, drag the corners onto the crate, *Try it*, and *Save region*.
 
+- **Address:** paste a full `rtsp://user:password@2.2.2.6:554/Preview_01_sub`, and the user and password are split off. Use the low-resolution `_sub`
+  stream, as the full one is a lot of work for a Pi. `ffmpeg` (on PP6 already) reads it, only while picking is being recorded, and the last 8 s are held in memory.
+  `http://2.2.2.6` also works: the camera is then asked for a snapshot each time.
+- VPN names such as `2-2-2-6.pikpak006.leapautomation.com` don't work from the Pi, so they're turned into `2.2.2.6`.
+- A stream runs slightly behind, so a photo shows a moment a little earlier than its label says.
 - The release comes from the vacuum solenoid, or from the pressure returning to ambient if there's no solenoid data.
 - If the camera or the Pi can't keep up, photos are skipped. Sampling never waits for them.
 - A refused login isn't tried again until the details are entered again, as Reolink cameras lock users out.
 - The password is stored in `~/pmtemp-data/settings.json`, readable only by the user PMTemp runs as. It's never sent to the page, and is forgotten if the camera's
-  address or user changes. While Advanced mode is on, anyone who can open the live page can see the camera's current picture.
+  address or user changes. While a stream is running, it can also be seen in the Pi's process list by anyone logged in to the Pi. While Advanced mode is on, anyone who can open the live page can see the camera's current picture.
 - Photos are in `~/pmtemp-data/photos`, and go when the recording of that hour does. *Keep pick* keeps its photos too.
 - It needs Python's Pillow on the Pi (PP6 has it).
 

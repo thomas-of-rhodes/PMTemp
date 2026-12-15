@@ -5,6 +5,7 @@ import os
 import re
 import socket
 import threading
+from urllib.parse import unquote
 
 from .adc import RATE_CODES
 
@@ -98,7 +99,7 @@ DEFAULTS = {
     "weak_pct": 80,            # a channel is weak below this % of the run's best vacuum
     "advanced": False,         # features still being tried out: for now, photos of placements
     "photos": False,           # take a small photo after each placement
-    "camera_url": "",          # a Reolink camera, e.g. http://2.2.2.6
+    "camera_url": "",          # a Reolink camera: rtsp://2.2.2.6:554/Preview_01_sub or http://2.2.2.6
     "camera_user": "",
     "camera_password": "",     # never sent to the page: see public()
     "photo_delays": [0.5],     # seconds after the release
@@ -140,6 +141,43 @@ def _region(value):
             raise ValueError("The corners are crossed over or too close: 1 top left, 2 top right, "
                              "3 bottom right, 4 bottom left")
     return pts
+
+
+VPN_NAME_RE = re.compile(r"(?<=://)(\d+)-(\d+)-(\d+)-(\d+)\.pikpak(\d+)\.leapautomation\.com", re.I)
+
+
+def _camera(url, robot):
+    """Checks a camera's address. The VPN's names work from a laptop but not from the Pi, which is
+    on the robot's own network, so they're turned into the address there."""
+    if not url:
+        return ""
+    if "://" not in url:
+        url = "http://" + url
+    m = VPN_NAME_RE.search(url)
+    if m:
+        here = re.search(r"\d+", robot_code(robot) or "")
+        if here and int(here[0]) != int(m[5]):
+            raise ValueError(f"That camera is on PikPak {int(m[5])}, but this is {robot}")
+        url = VPN_NAME_RE.sub(".".join(m.group(1, 2, 3, 4)), url)
+    if url.lower().startswith("http"):
+        url = url.rstrip("/")
+    if not re.match(r"^(https?://[\w.\-]+(:\d+)?|rtsps?://[\w.\-]+(:\d+)?/[\w./\-?=&%]+)$", url):
+        raise ValueError("Camera address must look like rtsp://2.2.2.6:554/Preview_01_sub or http://2.2.2.6")
+    return url
+
+
+def _split_login(patch):
+    """A pasted address may hold the user and password: rtsp://user:password@..."""
+    m = re.match(r"^\s*(\w+://)([^/@:]*)(?::(.*))?@([^@]*)$", str(patch.get("camera_url") or ""))
+    if not m:
+        return patch
+    password = unquote(m[3] or "")
+    if re.match(r"^\{.*\}$", password):
+        raise ValueError(f"Put the real password in place of {password}")
+    patch = dict(patch, camera_url=m[1] + m[4], camera_user=unquote(m[2]))
+    if password:
+        patch["camera_password"] = password
+    return patch
 
 
 def public(s):
@@ -217,12 +255,7 @@ def validate(s):
     out["continuous_idle_min"] = _num(s["continuous_idle_min"], "Idle time before stopping", 1, 240, integer=True)
     out["advanced"] = bool(s.get("advanced"))
     out["photos"] = bool(s.get("photos"))
-    camera = str(s.get("camera_url") or "").strip().rstrip("/")
-    if camera and "://" not in camera:
-        camera = "http://" + camera
-    if camera and not re.match(r"^https?://[\w.\-]+(:\d+)?$", camera):
-        raise ValueError("Camera address must look like http://2.2.2.6")
-    out["camera_url"] = camera
+    out["camera_url"] = _camera(str(s.get("camera_url") or "").strip(), name)
     out["camera_user"] = str(s.get("camera_user") or "").strip()[:64]
     out["camera_password"] = str(s.get("camera_password") or "")[:128]
     out["photo_delays"] = _delays(s["photo_delays"])
@@ -263,6 +296,7 @@ class Settings:
 
     def update(self, patch):
         """Apply a (partial) settings dict. Returns (old, new). Raises ValueError."""
+        patch = _split_login(patch)
         with self.lock:
             old = copy.deepcopy(self.values)
             merged = copy.deepcopy(self.values)

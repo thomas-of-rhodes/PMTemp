@@ -301,7 +301,8 @@ async function showPhotos(p) {
   const add = (shot, text, old) => {
     const f = document.createElement("figure"), img = new Image(), cap = document.createElement("figcaption");
     img.src = photoUrl(shot); img.alt = text; cap.textContent = text;
-    f.title = `The camera took ${secs(shot.took)} to answer, so it's from some moment in that time.`;
+    f.title = shot.took ? `The camera took ${secs(shot.took)} to answer, so it's from some moment in that time.`
+      : "From the camera's stream, which runs slightly behind, so it shows a moment a little earlier.";
     f.classList.toggle("before", !!old);
     f.append(img, cap);
     box.appendChild(f);

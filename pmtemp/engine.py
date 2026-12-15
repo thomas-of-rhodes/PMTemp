@@ -83,7 +83,7 @@ class Engine:
     def update_settings(self, patch):
         old, new = self.settings.update(patch)
         self._configure_recorder(new)
-        self.photos.configure(new)
+        self.photos.configure(new, again=bool(patch.get("camera_password")) or "@" in str(patch.get("camera_url")))
         if any(old[k] != new[k] for k in RESTART_KEYS):
             self.recorder.stop_all("settings changed")
             self.sampler.reconfigure()

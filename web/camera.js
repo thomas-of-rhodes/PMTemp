@@ -26,7 +26,7 @@ function showCamera(p) {        // called with the status, by app.js
   else if (p.error) text = `Not working: ${p.error}`;
   else if (p.on && p.last) {
     text = `On: ${p.taken.toLocaleString()} taken since start-up` + (p.missed ? `, ${p.missed.toLocaleString()} missed` : "") +
-      `. The last took the camera ${p.last.took.toFixed(1)} s and is ${(p.last.bytes / 1000).toFixed(1)} KB.`;
+      `. The last ${p.last.took ? `took the camera ${p.last.took.toFixed(1)} s and ` : ""}is ${(p.last.bytes / 1000).toFixed(1)} KB.`;
   } else if (p.on) text = "On: waiting for a placement.";
   else if (!p.camera) text = "Off: no camera set up.";
   $("#cam-status").textContent = text;

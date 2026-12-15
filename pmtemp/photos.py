@@ -1,6 +1,7 @@
 """A tiny photo of each placement, from a Reolink camera.
 
-Shortly after the product is released, the camera is asked for a snapshot. Only the region
+Shortly after the product is released, a picture is taken: from the camera's stream if its
+address is rtsp:// (see stream.py), or by asking it for a snapshot if it's http://. Only the region
 that was drawn on the live page is kept: cropped, straightened and shrunk to a few KB. The
 full picture is thrown away.
 
@@ -30,6 +31,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from .settings import _region, photos_dir, recordings_dir, temp_dir
+from .stream import CameraError, LoginRefused, StreamCamera
 from .workers import run
 
 TIMEOUT_S = 4
@@ -104,14 +106,6 @@ def shrink(body, width):
 
 
 # ---------------------------------------------------------------- the camera
-class CameraError(Exception):
-    pass
-
-
-class LoginRefused(CameraError):
-    pass
-
-
 class Camera:
     """Just enough of Reolink's HTTP API to take a snapshot."""
 
@@ -210,17 +204,21 @@ class Photos:
         threading.Thread(target=self._take, name="photos", daemon=True).start()
         threading.Thread(target=self._crop, name="photos-crop", daemon=True).start()
 
-    def configure(self, cfg):
+    def configure(self, cfg, again=False):
+        """again: the password was just entered, so a refused login may be tried again."""
         with self.cfg_lock:
             who = (cfg["camera_url"], cfg["camera_user"], cfg["camera_password"])
-            if who != self.config:
+            if who != self.config or again:
                 old, self.config = self.camera, who
-                self.camera = Camera(*who) if cfg["camera_url"] else None
+                kind = StreamCamera if cfg["camera_url"].startswith("rtsp") else Camera
+                self.camera = kind(*who) if cfg["camera_url"] else None
                 self.error = None
                 if old:
                     threading.Thread(target=old.logout, daemon=True).start()
             self.advanced = cfg["advanced"]     # off: the camera is left alone
             self.on = bool(self.advanced and cfg["photos"] and self.camera and cfg["photo_region"] and self.tool)
+            if not self.on and isinstance(self.camera, StreamCamera):
+                self.camera.rest()
 
     def on_release(self, pick_t, t):
         """Called by the sampler thread: the pick that started at pick_t let go at t."""
@@ -232,7 +230,14 @@ class Photos:
 
     def _take(self):
         while True:
-            pick_t, t = self.jobs.get()
+            try:
+                pick_t, t = self.jobs.get(timeout=3)
+            except queue.Empty:
+                # Keep the stream running for as long as picking is being recorded
+                camera = self.camera
+                if self.on and isinstance(camera, StreamCamera) and self.engine.recorder.file:
+                    camera.want(15)
+                continue
             cfg, camera = self.engine.settings.get(), self.camera
             for delay in cfg["photo_delays"]:
                 wait = t + delay - time.time()
@@ -241,12 +246,17 @@ class Photos:
                 if wait < -LATE_S:
                     self.missed += 1
                     continue
-                if wait > 0:
+                stream = isinstance(camera, StreamCamera)
+                if wait > 0 and not stream:
                     time.sleep(wait)
                 if not self.on:
                     break
                 try:
-                    body, t0, t1 = camera.snapshot()
+                    if stream:
+                        body, t0 = camera.picture(t + delay)
+                        t1 = t0
+                    else:
+                        body, t0, t1 = camera.snapshot()
                     self.crops.put_nowait((body, cfg["photo_region"], pick_t, t0 - t, t1 - t0))
                 except queue.Full:
                     self.missed += 1
