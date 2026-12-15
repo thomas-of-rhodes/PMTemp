@@ -40,6 +40,7 @@ LONG_SIDE = 200          # pixels
 WHOLE = [[0, 0], [1, 0], [1, 1], [0, 1]]   # the QC Camera Feed is cropped already
 QUALITY = 72
 SAME_PICK_MS = 5
+MEASURE_S = 15
 MAX_BYTES = 20_000_000
 PHOTO_RE = re.compile(r"^(\d+)_(\d+)_(\d+)\.jpg$")
 KEPT_RE = re.compile(r"__photo_(\d+)_(\d+)\.jpg$")
@@ -181,6 +182,29 @@ class Camera:
 
 
 # ---------------------------------------------------------------- one photo per placement
+def on_card(stat):
+    """Bytes a file takes up on the card, which is in whole blocks: 12 KB for a 9 KB photo."""
+    return getattr(stat, "st_blocks", 0) * 512 or stat.st_size
+
+
+def measure(folders):
+    """{folder: (bytes, photos)}. Run in a worker: there can be hundreds of thousands of photos."""
+    out = {}
+    for folder in folders:
+        size = count = 0
+        try:
+            for entry in os.scandir(folder):
+                try:
+                    size += on_card(entry.stat())
+                    count += entry.name.endswith(".jpg")
+                except OSError:      # deleted a moment ago
+                    pass
+        except OSError:
+            continue
+        out[folder] = (size, count)
+    return out
+
+
 def _hour_dir(t):
     return os.path.join(photos_dir(), f"{datetime.fromtimestamp(t):%Y-%m-%d_%H}-00")
 
@@ -199,9 +223,26 @@ class Photos:
         self.taken = self.missed = 0
         self.error = None
         self.last = None                       # {"t", "delay", "took", "bytes"} of the newest photo
+        self.usage = (0, 0)                    # bytes, photos
+        self.sizes = {}                        # folder -> (changed, bytes, photos)
         self.listing = {}                      # folder -> (changed, [(pick ms, delay, took, name)])
 
+    def _measure(self):
+        """Keeps usage up to date. Only the folders that changed are looked through again."""
+        while True:
+            try:
+                folders = {e.path: e.stat().st_mtime_ns for e in os.scandir(photos_dir()) if e.is_dir()}
+                stale = [f for f, changed in folders.items() if self.sizes.get(f, (None,))[0] != changed]
+                found = run(measure, stale) if stale else {}
+                self.sizes = {f: (folders[f],) + found[f] if f in found else self.sizes[f]
+                              for f in folders if f in found or f in self.sizes}
+                self.usage = (sum(s[1] for s in self.sizes.values()), sum(s[2] for s in self.sizes.values()))
+            except Exception as e:
+                print(f"[photos] couldn't add up their size: {type(e).__name__}: {e}")
+            time.sleep(MEASURE_S)
+
     def start(self):
+        threading.Thread(target=self._measure, name="photos-size", daemon=True).start()
         threading.Thread(target=self._take, name="photos", daemon=True).start()
         threading.Thread(target=self._crop, name="photos-crop", daemon=True).start()
 
@@ -366,12 +407,15 @@ class Photos:
             out.append(item)
         return out
 
-    def cleanup(self):
-        """Delete the photos of hours whose recordings are gone."""
+    def cleanup(self, recording=None):
+        """Delete the photos of hours whose recordings are gone: of every hour, or just that of
+        a recording that was deleted a moment ago."""
         recorded = " ".join(os.listdir(recordings_dir()))
         for name in os.listdir(photos_dir()):
             folder = os.path.join(photos_dir(), name)
-            if name in recorded or time.time() - os.path.getmtime(folder) < 7200:
+            if name in recorded:
+                continue
+            if name not in recording if recording else time.time() - os.path.getmtime(folder) < 7200:
                 continue
             for n in os.listdir(folder):
                 if PHOTO_RE.match(n) or n.endswith(".part"):

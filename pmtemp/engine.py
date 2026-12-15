@@ -7,13 +7,13 @@ import time
 
 from . import sysinfo
 from .history import History
-from .photos import Photos
+from .photos import Photos, on_card
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
 from .sku import SkuSource
 from .solenoids import Solenoids
 from .updater import Updater
-from .settings import DEFAULT_NAME, ROOT, Settings
+from .settings import DEFAULT_NAME, ROOT, Settings, picks_dir
 
 # Settings that need the ADC re-opened (and any recording stopped) when changed.
 RESTART_KEYS = ("channels", "sample_rate_hz", "adc_mode", "adc_rate_sps", "vref", "vs",
@@ -54,7 +54,7 @@ class Engine:
         self.sku = SkuSource(self)
         self.photos = Photos(self)
         self.started = time.time()
-        self._usage = (0, 0, 0)    # when, bytes, files in the recordings folder
+        self._usage = (0, 0, 0, 0)  # when, bytes of recordings and kept picks, recordings, kept picks
         self.version = read_version()
 
     def start(self):
@@ -105,8 +105,15 @@ class Engine:
                     rec_files += entry.name.endswith(".csv")
                 except OSError:  # deleted a moment ago
                     pass
-            self._usage = (time.time(), rec_bytes, rec_files)
-        _, rec_bytes, rec_files = self._usage
+            kept = 0
+            for entry in os.scandir(picks_dir()):
+                try:
+                    rec_bytes += on_card(entry.stat())
+                    kept += entry.name.endswith(".csv")
+                except OSError:
+                    pass
+            self._usage = (time.time(), rec_bytes, rec_files, kept)
+        _, rec_bytes, rec_files, kept = self._usage
         return {
             "pikpak": cfg["pikpak_name"],
             "unnamed": cfg["pikpak_name"] == DEFAULT_NAME,
@@ -134,7 +141,8 @@ class Engine:
             "recording": self.recorder.status(),
             "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6),
                      "used_mb": round(disk.used / 1e6), "recordings_mb": round(rec_bytes / 1e6, 1),
-                     "recordings_files": rec_files},
+                     "recordings_files": rec_files, "kept_picks": kept,
+                     "photos_mb": round(self.photos.usage[0] / 1e6, 1), "photos": self.photos.usage[1]},
             "memory": sysinfo.memory(),
             "cpu_temp_c": sysinfo.cpu_temp_c(),
         }

@@ -138,7 +138,7 @@ press *Save and show the picture*, drag the corners onto the crate, *Try it*, an
 - A refused login isn't tried again until the details are entered again, as Reolink cameras lock users out.
 - The password is stored in `~/pmtemp-data/settings.json`, readable only by the user PMTemp runs as. It's never sent to the page, and is forgotten if the camera's
   address or user changes. While a stream is running, it can also be seen in the Pi's process list by anyone logged in to the Pi. While Advanced mode is on, anyone who can open the live page can see the camera's current picture.
-- Photos are in `~/pmtemp-data/photos`, and go when the recording of that hour does. *Keep pick* keeps its photos too.
+- Photos are in `~/pmtemp-data/photos`, and go when the recording of that hour does. They have their own slice in the *SD card space* chart. *Keep pick* keeps its photos too.
 - It needs Python's Pillow on the Pi (PP6 has it).
 
 ## Recording files

@@ -278,6 +278,7 @@ class Recorder:
                 os.remove(safe_path(name))
                 _remove_sidecars(safe_path(name))
                 deleted.append(name)
+                self.engine.photos.cleanup(name)     # now, so that the space they free counts
             except (OSError, ValueError) as e:
                 print(f"[recorder] could not delete {name}: {e}")
         if deleted:

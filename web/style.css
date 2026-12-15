@@ -131,6 +131,7 @@ label.check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; col
 #disk-pie path { stroke: var(--panel); stroke-width: 2; }
 #disk-pie path:hover { filter: brightness(1.2); }
 .disk-title { font-weight: 600; margin-bottom: 4px; }
+.disk-legend .v { white-space: nowrap; }
 .disk-legend { list-style: none; margin: 0; padding: 0; font-size: 12px; }
 .disk-legend li { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
 .disk-legend .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }

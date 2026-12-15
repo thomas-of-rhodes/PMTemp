@@ -602,23 +602,31 @@ let diskSig = null;
 
 function drawDisk(d) {
   const rec = Math.max(0, d.recordings_mb);
-  const other = Math.max(0, d.used_mb - rec);
+  const photos = Math.max(0, d.photos_mb);
+  const other = Math.max(0, d.used_mb - rec - photos);
   const free = Math.max(0, d.free_mb);
-  const whole = rec + other + free || 1;
-  const sig = [Math.round(rec), Math.round(other / 100), Math.round(free / 100)].join();
+  const whole = rec + photos + other + free || 1;
+  const sig = [Math.round(rec), d.recordings_files, d.kept_picks, Math.round(photos), Math.round(d.photos / 10), Math.round(other / 100), Math.round(free / 100)].join();
   if (sig === diskSig) return;
   diskSig = sig;
 
+  const days = lastStatus && lastStatus.retention_days ? lastStatus.retention_days : 30;
   const slices = [
     { label: "PMTemp recordings", mb: rec, color: cssVar("--accent"),
-      note: `${d.recordings_files} file${d.recordings_files === 1 ? "" : "s"}` },
+      note: `${d.recordings_files} file${d.recordings_files === 1 ? "" : "s"}, kept ${days} days` +
+        (d.kept_picks ? `, and ${d.kept_picks} kept pick${d.kept_picks === 1 ? "" : "s"}` : "") },
+    ...(d.photos ? [{ label: "Photos", mb: photos, color: "#4fc3f7",
+      note: `${d.photos.toLocaleString()}, deleted along with their recording` }] : []),
     { label: "Other files on the Pi", mb: other, color: "#5d6b7c" },
     { label: "Free", mb: free, color: cssVar("--line") },
   ];
-  // Angles; a non-empty recordings slice gets at least 4° so it stays visible.
+  // Angles; PMTemp's own slices get at least 4° each so that they stay visible.
   const MIN = (4 / 360) * Math.PI * 2;
   let angles = slices.map((s) => (s.mb / whole) * Math.PI * 2);
-  if (rec > 0 && angles[0] < MIN) { angles[1] -= MIN - angles[0]; angles[0] = MIN; }
+  const biggest = angles.indexOf(Math.max(...angles));
+  slices.slice(0, -2).forEach((s, i) => {
+    if (s.mb > 0 && angles[i] < MIN) { angles[biggest] -= MIN - angles[i]; angles[i] = MIN; }
+  });
 
   const svg = $("#disk-pie");
   const cx = 60, cy = 60, R = 56, r = 34;
@@ -653,7 +661,7 @@ function drawDisk(d) {
       const n = document.createElement("li");
       n.className = "note";
       n.innerHTML = `<span class="sw"></span>`;
-      n.append(s.note + ", kept " + (lastStatus && lastStatus.retention_days ? lastStatus.retention_days : 30) + " days");
+      n.append(s.note);
       ul.appendChild(n);
     }
   }
