@@ -5,6 +5,7 @@ import subprocess
 import threading
 import time
 
+from . import sysinfo
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
 from .scheduler import Scheduler
@@ -110,4 +111,6 @@ class Engine:
             "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6),
                      "used_mb": round(disk.used / 1e6), "recordings_mb": round(rec_bytes / 1e6, 1),
                      "recordings_files": rec_files},
+            "memory": sysinfo.memory(),
+            "cpu_temp_c": sysinfo.cpu_temp_c(),
         }

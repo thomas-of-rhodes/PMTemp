@@ -504,6 +504,7 @@ async function pollStatus() {
 
     showSchedule(st);
     drawDisk(st.disk);
+    drawHealth(st.memory, st.cpu_temp_c);
     if (rec.continuous) setPill("#pill-rec", rec.active ? `● REC ${fmtDuration(rec.elapsed_s)} + continuous` : "● REC continuous", "rec");
 
     const v = st.version;
@@ -890,6 +891,29 @@ function drawDisk(d) {
   total.innerHTML = `<span class="sw"></span>`;
   total.append(`Card size ${fmtMB(d.total_mb)}`);
   ul.appendChild(total);
+}
+
+// ---------------------------------------------------------------- RAM and CPU temperature
+function setMeter(id, value, pct, level, note) {
+  const el = $(id);
+  el.className = `meter ${level}`;
+  el.querySelector("b").textContent = value;
+  el.querySelector(".meter-track > div").style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  el.querySelector(".meter-note").textContent = note;
+}
+
+function drawHealth(mem, temp) {
+  if (mem) {
+    const pct = (100 * mem.used_mb) / mem.total_mb;
+    setMeter("#ram", `${Math.round(pct)}%`, pct, pct >= 90 ? "bad" : pct >= 75 ? "warn" : "",
+      `${fmtMB(mem.used_mb)} of ${fmtMB(mem.total_mb)} used`);
+  } else setMeter("#ram", "–", 0, "", "Not available");
+
+  // A Pi slows its CPU down from 80 °C. The bar runs 0-100 °C.
+  if (temp != null) {
+    setMeter("#cpu-temp", `${temp.toFixed(1)} °C`, temp, temp >= 80 ? "bad" : temp >= 70 ? "warn" : "",
+      temp >= 80 ? "Too hot: the Pi slows down" : temp >= 70 ? "Getting hot" : "Normal");
+  } else setMeter("#cpu-temp", "–", 0, "", "No sensor on this computer");
 }
 
 // ---------------------------------------------------------------- software update

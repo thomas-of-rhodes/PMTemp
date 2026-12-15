@@ -159,6 +159,17 @@ label.check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; col
 .disk-legend .v { margin-left: auto; padding-left: 10px; font-variant-numeric: tabular-nums; }
 .disk-legend .note { color: var(--muted); }
 
+.meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 20px; margin-top: 14px; }
+.meter-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
+.meter-head b { font-variant-numeric: tabular-nums; }
+.meter-track { height: 8px; margin: 4px 0; border-radius: 4px; background: var(--line); overflow: hidden; }
+.meter-track > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+.meter.warn .meter-track > div { background: var(--warn); }
+.meter.bad .meter-track > div { background: var(--danger); }
+.meter.warn b { color: var(--warn); }
+.meter.bad b { color: var(--danger); }
+.meter-note { font-size: 12px; color: var(--muted); }
+
 .update { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); }
 .update #update-msg { margin: 8px 0; white-space: pre-line; }
 .update details summary { font-size: 12px; }
