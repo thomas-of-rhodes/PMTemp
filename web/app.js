@@ -372,6 +372,7 @@ async function pollStatus() {
       const dd = document.createElement("dd"); dd.textContent = val;
       $("#sys").append(dt, dd);
     }
+    showCamera(st.photos);
     if (!settingsLoaded) loadSettings();
   } catch (e) {
     setPill("#pill-source", "Pi unreachable", "bad");
@@ -422,6 +423,8 @@ async function loadSettings() {
     if (s[el.name] !== undefined) el.value = String(s[el.name]);
   }
   $("#continuous").checked = s.continuous;
+  $("#advanced").checked = s.advanced;
+  fillCamera(s);
 
   const tb = $("#chan-table tbody");
   tb.innerHTML = "";
@@ -444,6 +447,15 @@ async function loadSettings() {
     tb.appendChild(tr);
   }
 }
+
+$("#advanced").onchange = async () => {
+  const on = $("#advanced").checked;
+  try {
+    await post("/api/settings", { advanced: on });
+    $("#advanced-msg").textContent = on ? "On. Set it up under Placement photos, above." : "Off.";
+    pollStatus();
+  } catch (e) { $("#advanced").checked = !on; $("#advanced-msg").textContent = `Not saved: ${e.message}`; }
+};
 
 $("#settings-form").onsubmit = async (e) => {
   e.preventDefault();

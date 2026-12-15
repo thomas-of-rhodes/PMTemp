@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
 from .recorder import safe_path
-from .settings import FILE_RE, ROOT, replay_dir
+from .settings import FILE_RE, ROOT, public, replay_dir
 
 MAX_UPLOAD = 50_000_000
 
@@ -80,6 +80,11 @@ def make_handler(engine):
                 raise ValueError("Which picks?")
             if what == "tiles":
                 return self._zipped(h.tiles(ts, float(body.get("length") or 2.5), source))
+            if what == "photos" and not source:
+                if len(ts) > 100:
+                    raise ValueError("Too much at once")
+                delay = body.get("delay")
+                return self._json({"photos": engine.photos.load(ts, None if delay is None else float(delay))})
             if what == "zip":
                 return self._temp_file(*h.picks_file(ts, source))
             if what == "keep" and not source:
@@ -150,7 +155,7 @@ def make_handler(engine):
                 elif path == "/api/status":
                     self._json(engine.status())
                 elif path == "/api/settings":
-                    self._json(engine.settings.get())
+                    self._json(public(engine.settings.get()))
                 elif path == "/api/replay-files":
                     names = sorted(n for n in os.listdir(replay_dir()) if FILE_RE.match(n))
                     self._json(names)
@@ -160,6 +165,8 @@ def make_handler(engine):
                     if not os.path.isfile(file_path):
                         return self._error(404, "No such recording")
                     self._file(file_path, "text/csv", download_name=name)
+                elif path == "/api/camera/preview":
+                    self._send(200, engine.photos.preview(), "image/jpeg")
                 elif path == "/api/stream":
                     self._stream()
                 else:
@@ -203,7 +210,9 @@ def make_handler(engine):
                     return self._json(engine.updater.update())
                 body = self._body()
                 if path == "/api/settings":
-                    self._json(engine.update_settings(body))
+                    self._json(public(engine.update_settings(body)))
+                elif path == "/api/camera/try":
+                    self._send(200, engine.photos.try_region(body.get("region")), "image/jpeg")
                 elif path.startswith("/api/history/"):
                     self._history_post(path[len("/api/history/"):], body)
                 else:

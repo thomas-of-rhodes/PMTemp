@@ -22,6 +22,7 @@ import json
 import math
 import os
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -788,14 +789,14 @@ class History:
                     out[index.picks[0]] = entry.path
         return out
 
-    def _kept_path(self, t):
+    def kept_path(self, t):
         return next((p for at, p in self._kept_files().items() if abs(at - t) <= SAME_PICK_S), None)
 
     def pick_file(self, t, source=None):
         """(file name, CSV) of one pick."""
         for info, parts in self._find([t], source):
             return info["file"], run(pick_csv, parts, info)
-        path = None if source else self._kept_path(t)
+        path = None if source else self.kept_path(t)
         if not path:
             raise ValueError("That pick isn't in the recordings any more")
         with open(path, "rb") as f:
@@ -817,6 +818,12 @@ class History:
         with zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as z:
             for p in extra:
                 z.write(p, os.path.basename(p))
+            photos = [] if source else (
+                [(info["file"], self.engine.photos.find(info["t"])) for _, info in jobs]
+                + [(os.path.basename(p), self.engine.photos.beside(p)) for p in extra])
+            for name, shots in photos:
+                for delay, took, p in shots:
+                    z.write(p, f"{name[:-4]}__photo_{delay}_{took}.jpg", zipfile.ZIP_STORED)
         robot = self._robot(os.path.join(replay_dir(), source) if source else "")
         return f"{robot}_{len(jobs) + len(extra)}_picks_{datetime.now():%Y-%m-%d_%H-%M-%S}.zip", path
 
@@ -870,7 +877,7 @@ class History:
         have = {t: next((p for at, p in kept.items() if abs(at - t) <= SAME_PICK_S), None) for t in ts}
         if not on:
             for path in filter(None, have.values()):
-                for p in (path, index_path(path)):
+                for p in [path, index_path(path)] + [s[2] for s in self.engine.photos.beside(path)]:
                     if os.path.exists(p):
                         os.remove(p)
                 self.cache.pop(path, None)
@@ -889,6 +896,8 @@ class History:
             index.spans = [[round(s + shift, 4), round(e + shift, 4)] for s, e in index.spans]
             index.picks = array("d", [info["t"]])
             index.save()
+            for delay, took, photo in self.engine.photos.find(info["t"]):
+                shutil.copyfile(photo, f"{path[:-4]}__photo_{delay}_{took}.jpg")
             done += 1
         return done
 

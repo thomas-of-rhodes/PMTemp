@@ -278,3 +278,20 @@ main.hist { grid-template-columns: 270px minmax(0, 1fr); max-width: 1700px; alig
   main.hist { grid-template-columns: minmax(0, 1fr); }
   .runs-card { position: static; max-height: 260px; }
 }
+
+.cam-region { display: grid; grid-template-columns: minmax(0, 3fr) minmax(200px, 1fr); gap: 14px; margin-top: 12px; }
+.cam-region.hidden { display: none; }
+#cam-canvas { width: 100%; border-radius: 8px; touch-action: none; cursor: crosshair; display: block; }
+.cam-result img { margin-top: 10px; max-width: 100%; border-radius: 6px; }
+.danger-text { color: var(--danger); }
+#camera summary h2 { display: inline; }
+.photos { display: flex; flex-wrap: wrap; gap: 12px; margin: 10px 0; }
+.photos.hidden { display: none; }
+.photos figure { margin: 0; }
+.photos img { display: block; height: 170px; border-radius: 6px; border: 1px solid var(--line); }
+.photos figcaption { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.photos .before { opacity: .6; padding-right: 12px; border-right: 1px solid var(--line); }
+.tile.photo canvas { display: none; }
+.tile img, .tile .nophoto { position: absolute; inset: 2px 2px 18px; width: calc(100% - 4px); height: calc(100% - 20px); object-fit: contain; }
+.tile .nophoto { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
+@media (max-width: 900px) { .cam-region { grid-template-columns: minmax(0, 1fr); } }

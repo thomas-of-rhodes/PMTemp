@@ -49,6 +49,12 @@ def picks_dir():
     return path
 
 
+def photos_dir():
+    path = os.path.join(data_dir(), "photos")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
 def temp_dir():
     path = os.path.join(data_dir(), "temp")
     os.makedirs(path, exist_ok=True)
@@ -90,6 +96,13 @@ DEFAULTS = {
     "continuous": True,        # record while the robot is picking
     "continuous_idle_min": 10,  # stop after N minutes without a pick
     "weak_pct": 80,            # a channel is weak below this % of the run's best vacuum
+    "advanced": False,         # features still being tried out: for now, photos of placements
+    "photos": False,           # take a small photo after each placement
+    "camera_url": "",          # a Reolink camera, e.g. http://2.2.2.6
+    "camera_user": "",
+    "camera_password": "",     # never sent to the page: see public()
+    "photo_delays": [0.5],     # seconds after the release
+    "photo_region": None,      # corners as fractions: top left, top right, bottom right, bottom left
     "retention_days": 30,
     "min_free_mb": 500,
 }
@@ -103,6 +116,35 @@ def _num(value, name, lo, hi, integer=False):
     if not lo <= number <= hi:
         raise ValueError(f"{name} must be between {lo} and {hi}")
     return number
+
+
+def _delays(value):
+    parts = re.split(r"[,;\s]+", value.strip()) if isinstance(value, str) else value
+    if not isinstance(parts, list) or not 1 <= len(parts) <= 4:
+        raise ValueError("Give 1 to 4 photo times, such as 0.5 or 0.3, 0.6, 1")
+    return sorted({round(_num(p, "Photo time", 0, 5), 2) for p in parts})
+
+
+def _region(value):
+    if value is None:
+        return None
+    try:
+        pts = [[round(float(v), 4) for v in (x, y)] for x, y in value]
+    except (TypeError, ValueError):
+        raise ValueError("The photo region needs four corners")
+    if len(pts) != 4 or not all(0 <= v <= 1 for p in pts for v in p):
+        raise ValueError("The photo region needs four corners inside the picture")
+    for i in range(4):  # going round clockwise, every corner must turn the same way
+        (ax, ay), (bx, by), (cx, cy) = pts[i], pts[(i + 1) % 4], pts[(i + 2) % 4]
+        if (bx - ax) * (cy - by) - (by - ay) * (cx - bx) < 1e-4:
+            raise ValueError("The corners are crossed over or too close: 1 top left, 2 top right, "
+                             "3 bottom right, 4 bottom left")
+    return pts
+
+
+def public(s):
+    """Settings as the page may see them."""
+    return dict(s, camera_password="", camera_password_set=bool(s["camera_password"]))
 
 
 def validate(s):
@@ -173,6 +215,18 @@ def validate(s):
     out["continuous"] = bool(s.get("continuous"))
     out["weak_pct"] = _num(s["weak_pct"], "Weak limit", 10, 100)
     out["continuous_idle_min"] = _num(s["continuous_idle_min"], "Idle time before stopping", 1, 240, integer=True)
+    out["advanced"] = bool(s.get("advanced"))
+    out["photos"] = bool(s.get("photos"))
+    camera = str(s.get("camera_url") or "").strip().rstrip("/")
+    if camera and "://" not in camera:
+        camera = "http://" + camera
+    if camera and not re.match(r"^https?://[\w.\-]+(:\d+)?$", camera):
+        raise ValueError("Camera address must look like http://2.2.2.6")
+    out["camera_url"] = camera
+    out["camera_user"] = str(s.get("camera_user") or "").strip()[:64]
+    out["camera_password"] = str(s.get("camera_password") or "")[:128]
+    out["photo_delays"] = _delays(s["photo_delays"])
+    out["photo_region"] = _region(s.get("photo_region"))
     out["retention_days"] = _num(s["retention_days"], "Keep recordings for", 1, 3650, integer=True)
     out["min_free_mb"] = _num(s["min_free_mb"], "Minimum free space", 0, 100000, integer=True)
     return out
@@ -213,12 +267,19 @@ class Settings:
             old = copy.deepcopy(self.values)
             merged = copy.deepcopy(self.values)
             merged.update({k: v for k, v in patch.items() if k in DEFAULTS})
-            self.values = validate(merged)
+            if not patch.get("camera_password"):
+                merged["camera_password"] = old["camera_password"]   # blank means: keep it
+            new = validate(merged)
+            if (new["camera_url"], new["camera_user"]) != (old["camera_url"], old["camera_user"]):
+                # Never send a saved password to a different address than it was entered for
+                new["camera_password"] = str(patch.get("camera_password") or "")[:128]
+            self.values = new
             self._save()
             return old, copy.deepcopy(self.values)
 
     def _save(self):
         tmp = self.path + ".tmp"
-        with open(tmp, "w") as f:
+        # It may hold the camera's password, so only the user PMTemp runs as can read it
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             json.dump(self.values, f, indent=2)
         os.replace(tmp, self.path)

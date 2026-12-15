@@ -7,6 +7,7 @@ import time
 
 from . import sysinfo
 from .history import History
+from .photos import Photos
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
 from .sku import SkuSource
@@ -51,12 +52,15 @@ class Engine:
         self.updater = Updater(self)
         self.solenoids = Solenoids(self)
         self.sku = SkuSource(self)
+        self.photos = Photos(self)
         self.started = time.time()
         self._usage = (0, 0, 0)    # when, bytes, files in the recordings folder
         self.version = read_version()
 
     def start(self):
         self._configure_recorder(self.settings.get())
+        self.photos.configure(self.settings.get())
+        self.photos.start()
         self.solenoids.start()
         self.sampler.start()
         self.sku.start()
@@ -68,6 +72,7 @@ class Engine:
             try:
                 cfg = self.settings.get()
                 self.recorder.cleanup(cfg["retention_days"], cfg["min_free_mb"])
+                self.photos.cleanup()
             except Exception as e:
                 print(f"[housekeeping] {e}")
             time.sleep(3600)
@@ -78,6 +83,7 @@ class Engine:
     def update_settings(self, patch):
         old, new = self.settings.update(patch)
         self._configure_recorder(new)
+        self.photos.configure(new)
         if any(old[k] != new[k] for k in RESTART_KEYS):
             self.recorder.stop_all("settings changed")
             self.sampler.reconfigure()
@@ -121,6 +127,8 @@ class Engine:
             "solenoid_source": cfg["solenoid_source"],
             "solenoids": self.solenoids.info(),
             "sku": self.sku.info(),
+            "photos": self.photos.status(),
+            "photo_delays": cfg["photo_delays"],
             "picks": {"count": s.trigger.count, "trigger": s.trigger.source},
             "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa", "weak_pct")},
             "recording": self.recorder.status(),

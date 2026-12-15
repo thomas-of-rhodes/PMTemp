@@ -43,10 +43,11 @@ class PickMeter:
         self.key = None                     # the caller's name for the pick under way
         self.start = 0.0
         self.rows = []
+        self.released = None                # set by feed() when a pick that counts lets go: its key
 
     def feed(self, t, pressures, vac, key=None):
         """key: not None when a pick starts at this sample. Returns [(key, (drops, held))]."""
-        done = []
+        done, self.released = [], None
         if key is not None:
             done = self.flush()
             before = [p for s, p in self.recent if t - AMBIENT_S <= s <= t - AMBIENT_SKIP_S]
@@ -58,7 +59,9 @@ class PickMeter:
             if len(pressures) != len(self.ambient) or t - self.start > MAX_HOLD_S:
                 done += self.flush()
             elif self._released(t, pressures, vac):
-                done += self.flush()
+                over = self.flush()
+                self.released = over[0][0] if over else None
+                done += over
             else:
                 self.rows.append((t, pressures))
         self.recent.append((t, pressures))

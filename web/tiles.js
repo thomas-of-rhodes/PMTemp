@@ -141,6 +141,7 @@ async function followPick(p) {
     const set = await fetchRun(p);
     if (!set) { markTile(p); return; }
     runSet = set;
+    photosFor = undefined;     // the pick before is known now
   }
   if (openSet !== runSet) openTiles(runSet); else markTile(p);
   dirty = true;
@@ -202,6 +203,114 @@ function stepInTiles(from, dir) {
   return later.length ? later.reduce((a, b) => (Math.abs(a.t - from) < Math.abs(b.t - from) ? a : b)) : null;
 }
 
+// ---------------------------------------------------------------- photos of placements
+let advanced = false;           // Advanced mode: photos are only shown when it's on
+let tileView = "trace", photoDelay = null, photoDelays = [];
+const photos = new Map();       // pick start -> [{delay, took, jpg}], or "wait"
+let photosFor;                  // the pick whose photos are under the chart
+
+const photoUrl = (s) => `data:image/jpeg;base64,${s.jpg}`;
+const secs = (s) => `${+s.toFixed(1)} s`;
+
+// Photos are offered once a camera is set up, or if this run turns out to have some
+function photoSetup(st) {
+  photoDelays = (st.photos && st.photo_delays) || [];
+  if (advanced !== st.photos.advanced) {
+    advanced = st.photos.advanced;
+    photosFor = undefined;
+    dirty = true;
+    if (!advanced) {
+      $("#tile-view").classList.add("hidden");
+      $("#photo-delay").classList.add("hidden");
+      $("#photos").classList.add("hidden");
+      if (openSet) { clearTiles(); layoutTiles(); }
+    }
+  }
+  if (st.photos.on && !source) offerPhotos();
+}
+const photoTiles = () => advanced && tileView === "photo" && !source;
+function offerPhotos() {
+  $("#tile-view").classList.remove("hidden");
+  const sel = $("#photo-delay");
+  if (photoDelays.length > 1 && sel.options.length !== photoDelays.length) {
+    sel.innerHTML = "";
+    for (const d of photoDelays) sel.add(new Option(`${d} s after`, d));
+  }
+  photoDelay = photoDelays.length > 1 ? +sel.value : null;
+  showTileView();
+}
+function showTileView() {
+  document.querySelectorAll("#tile-view button").forEach((b) => b.classList.toggle("on", b.dataset.v === tileView));
+  $("#photo-delay").classList.toggle("hidden", tileView !== "photo" || photoDelays.length < 2);
+}
+document.querySelectorAll("#tile-view button").forEach((b) => {
+  b.onclick = () => { tileView = b.dataset.v; savePref("tileView", tileView); showTileView(); clearTiles(); layoutTiles(); };
+});
+$("#photo-delay").onchange = () => { photoDelay = +$("#photo-delay").value; clearTiles(); layoutTiles(); };
+tileView = pref("tileView", "trace");
+
+async function fetchPhotos(ts) {
+  const want = ts.filter((t) => !photos.has(t));
+  if (!want.length || source) return;
+  for (const t of want) photos.set(t, "wait");
+  try {
+    const d = await post("/api/history/photos", { t: want });
+    for (const p of d.photos) photos.set(p.t, p.shots);
+  } finally {
+    for (const t of want) if (photos.get(t) === "wait") photos.delete(t);
+    if (photos.size > 1500) for (const t of [...photos.keys()].slice(0, 700)) photos.delete(t);
+  }
+}
+const shotsOf = (t) => { const s = photos.get(t); return s && s !== "wait" ? s : []; };
+const nearestShot = (shots) => (!shots.length ? null : photoDelay === null ? shots[0]
+  : shots.reduce((a, b) => (Math.abs(a.delay - photoDelay) <= Math.abs(b.delay - photoDelay) ? a : b)));
+
+function drawPhoto(el, item) {
+  const shot = nearestShot(shotsOf(item.t));
+  let img = el.querySelector("img, .nophoto");
+  if (!img || (img.tagName === "IMG") !== !!shot) {
+    if (img) img.remove();
+    img = document.createElement(shot ? "img" : "span");
+    if (!shot) { img.className = "nophoto"; img.textContent = photos.has(item.t) && photos.get(item.t) !== "wait" ? "no photo" : ""; }
+    el.prepend(img);
+  }
+  if (shot) { img.alt = ""; img.src = photoUrl(shot); }
+  else if (photos.get(item.t) !== "wait" && photos.has(item.t)) img.textContent = "no photo";
+}
+
+// Under the chart: the crates after the pick before, then every photo of this one
+async function showPhotos(p) {
+  if (p === photosFor) return;
+  photosFor = p;
+  const box = $("#photos");
+  if (p === null || source || !advanced) { box.classList.add("hidden"); return; }
+  const items = runSet ? runSet.items : [];
+  const i = items.findIndex((x) => Math.abs(x.t - p) < 0.005), before = i > 0 ? items[i - 1].t : null;
+  await fetchPhotos(before === null ? [p] : [p, before]);
+  for (let n = 0; n < 20 && [p, before].some((t) => photos.get(t) === "wait"); n++) await new Promise((r) => setTimeout(r, 150));
+  if (photosFor !== p || !advanced) return;
+  const shots = shotsOf(p);
+  box.classList.toggle("hidden", !shots.length);
+  if (!shots.length) {
+    // It may only just have happened, or the run may not have been read yet
+    if (Date.now() / 1000 - p < 120) setTimeout(() => { if (photosFor === p) { photosFor = null; photos.delete(p); dirty = true; } }, 5000);
+    return;
+  }
+  offerPhotos();
+  box.innerHTML = "";
+  const add = (shot, text, old) => {
+    const f = document.createElement("figure"), img = new Image(), cap = document.createElement("figcaption");
+    img.src = photoUrl(shot); img.alt = text; cap.textContent = text;
+    f.title = `The camera took ${secs(shot.took)} to answer, so it's from some moment in that time.`;
+    f.classList.toggle("before", !!old);
+    f.append(img, cap);
+    box.appendChild(f);
+  };
+  const last = before !== null && shotsOf(before).slice(-1)[0];
+  if (last) add(last, "after the pick before", true);
+  for (const s of shots) add(s, `${secs(s.delay)} after release`);
+}
+
 // ---------------------------------------------------------------- tiles: only those in view exist
 let cols = 1, tileW = 0, tileH = 0;
 const live = new Map();         // position in order -> element
@@ -252,6 +361,7 @@ function makeTile(i) {
   el.onclick = (e) => clickTile(i, e);
   styleTile(el, item);
   $("#tiles-space").appendChild(el);
+  if (photoTiles()) { el.classList.add("photo"); drawPhoto(el, item); return el; }
   const trace = traces.get(item.t);
   if (trace && trace !== "wait") drawTile(el, item, trace);
   return el;
@@ -265,6 +375,12 @@ function styleTile(el, item) {
 const restyle = () => { for (const [i, el] of live) styleTile(el, order[i]); };
 
 async function fetchTraces() {
+  if (photoTiles()) {
+    try { await fetchPhotos([...live.keys()].map((i) => order[i].t).slice(0, 60)); } catch (e) { say(`Could not load photos: ${e.message}`); return; }
+    for (const [i, el] of live) if (el.classList.contains("photo")) drawPhoto(el, order[i]);
+    if ([...live.keys()].some((i) => !photos.has(order[i].t))) fillTiles();
+    return;
+  }
   const want = [...live.keys()].map((i) => order[i].t).filter((t) => !traces.has(t)).slice(0, 60);
   if (!want.length) return;
   for (const t of want) traces.set(t, "wait");
@@ -397,6 +513,7 @@ $("#tile-sort").onchange = () => { sortBy = $("#tile-sort").value; savePref("til
 
 // Keep up with picking that is still going on, and with older files being read
 async function refreshTiles() {
+  photoSetup(await getJSON("/api/status"));
   const waiting = await loadRuns();
   const s = runSet && runSet.summary, now = s && runs.find((r) => Math.abs(r.start - s.start) < 0.01);
   if (now && (now.picks !== s.picks || now.counts.none !== s.counts.none)) {
@@ -404,7 +521,7 @@ async function refreshTiles() {
     if (set && runSet && runSet.summary.start === set.summary.start) {
       const shown = openSet === runSet, box = $("#tiles"), top = box.scrollTop;
       const rows = Math.ceil(order.length / cols);
-      for (const i of runSet.items.slice(-3)) traces.delete(i.t);   // they may have been drawn half done
+      for (const i of runSet.items.slice(-3)) { traces.delete(i.t); photos.delete(i.t); }   // they may have been drawn half done
       runSet = set;
       if (shown) {
         openSet = set;

@@ -76,6 +76,7 @@
       </div>
     </div>
     <div id="legend" class="legend"></div>
+    <div id="photos" class="photos hidden"></div>
     <div class="transport">
       <button id="prev" type="button" title="Left arrow key">◀ Previous pick</button>
       <button id="play" type="button" title="Space bar">Play</button>
@@ -103,6 +104,10 @@
     <div class="card-head">
       <div><h2 id="tiles-title">Picks</h2><div id="tiles-info" class="muted small"></div></div>
       <div class="controls">
+        <div id="tile-view" class="seg hidden">
+          <button data-v="trace" type="button">Trace</button><button data-v="photo" type="button">Photo</button>
+        </div>
+        <select id="photo-delay" class="hidden" aria-label="Which photo"></select>
         <label>Sort <select id="tile-sort">
           <option value="new">Newest first</option>
           <option value="old">Oldest first</option>

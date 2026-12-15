@@ -211,6 +211,9 @@ class Recorder:
         started = self.file.write(sample, self.engine.sku.value)
         key = None if started is None else (self.file.index, started)
         self._measured(self.meter.feed(t, sample[1], sample[2], key))
+        if self.meter.released:
+            index, i = self.meter.released
+            self.engine.photos.on_release(index.picks[i], t)
 
     def _measured(self, done):
         for (index, i), result in done:

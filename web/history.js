@@ -419,6 +419,7 @@ function showDetails(r, ready) {
   $("#pick-info").textContent = p === null ? ""
     : `pick ${(lower(inDay, p) + 1).toLocaleString()} of ${inDay.length.toLocaleString()} that day`;
   const info = p === null ? null : pickInfo(p), chip = $("#pick-label");
+  showPhotos(p).catch(() => {});
   chip.classList.toggle("hidden", !info);
   if (info) {
     const label = labelOf(labelKey(info)), n = bits(info.weak);
@@ -611,6 +612,7 @@ async function start() {
   try {
     const st = await getJSON("/api/status");
     viewCfg = st.view;
+    photoSetup(st);
     $("#pikpak").textContent = source || st.pikpak;
     document.title = `History · ${source || st.pikpak}`;
     const banner = $("#banner");

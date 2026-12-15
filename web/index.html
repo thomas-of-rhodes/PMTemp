@@ -106,9 +106,43 @@
     </section>
   </div>
 
+  <section class="card hidden" id="camera-card">
+    <details id="camera">
+      <summary><h2>Placement photos</h2> <span id="cam-status" class="muted small"></span></summary>
+      <p class="muted small">A tiny photo of the crates just after each placement, shown beside the pick in History. Only the
+        region you draw is kept. Photos are deleted along with the recordings.</p>
+      <label class="check"><input type="checkbox" id="cam-on"> <span>Take photos</span></label>
+      <form id="cam-form" autocomplete="off">
+        <div class="fields">
+          <label>Reolink camera address <input id="cam-url" type="text" placeholder="http://2.2.2.6"></label>
+          <label>Camera user (view-only is best) <input id="cam-user" type="text" autocomplete="off"></label>
+          <label>Camera password <input id="cam-password" type="password" autocomplete="new-password"></label>
+          <label>Seconds after release, up to 4 <input id="cam-delays" type="text" placeholder="0.5"></label>
+        </div>
+        <div class="row">
+          <button id="cam-connect" type="submit">Save and show the picture</button>
+          <span id="cam-msg" class="muted"></span>
+        </div>
+      </form>
+      <div id="cam-region" class="cam-region hidden">
+        <canvas id="cam-canvas"></canvas>
+        <div>
+          <div class="row">
+            <button id="cam-try" class="ghost" type="button">Try it</button>
+            <button id="cam-save" type="button">Save region</button>
+          </div>
+          <div id="cam-result" class="cam-result"></div>
+        </div>
+      </div>
+    </details>
+  </section>
+
   <section class="card">
     <details id="settings">
       <summary><h2>Settings</h2></summary>
+      <label class="check"><input type="checkbox" id="advanced"> <span><b>Advanced mode</b>: features still being tried out. For now, photos of
+        each placement. Turn it off and PMTemp leaves the camera alone and works as it did before.</span></label>
+      <p id="advanced-msg" class="muted small"></p>
       <form id="settings-form" autocomplete="off">
         <div class="fields">
           <label>PikPak name <input name="pikpak_name" type="text" maxlength="40"></label>
@@ -172,6 +206,7 @@
 </main>
 
 <script src="/static/common.js"></script>
+<script src="/static/camera.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
