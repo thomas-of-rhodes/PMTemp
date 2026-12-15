@@ -4,6 +4,7 @@ import gzip
 import json
 import os
 import queue
+import shutil
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
@@ -29,11 +30,11 @@ def make_handler(engine):
             pass  # keep the journal quiet; errors are printed where they happen
 
         # -- helpers --
-        def _send(self, code, body, ctype, extra=None, cache="no-store"):
+        def _send(self, code, body, ctype, extra=None):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", cache)
+            self.send_header("Cache-Control", "no-store")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -50,6 +51,41 @@ def make_handler(engine):
                                   {"Content-Encoding": "gzip"})
             self._send(200, body, "application/json")
 
+        def _zipped(self, body):
+            """Send JSON that is already gzipped."""
+            if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                return self._send(200, body, "application/json", {"Content-Encoding": "gzip"})
+            self._send(200, gzip.decompress(body), "application/json")
+
+        def _temp_file(self, name, path):
+            """Send a temporary file as a download, a bit at a time, then delete it."""
+            try:
+                with open(path, "rb") as f:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Length", str(os.path.getsize(path)))
+                    self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+                    self.end_headers()
+                    shutil.copyfileobj(f, self.wfile, 256 * 1024)
+            finally:
+                os.remove(path)
+
+        def _history_post(self, what, body):
+            h, source = engine.history, body.get("file") or None
+            if source and not FILE_RE.match(source):
+                raise ValueError("Bad file name")
+            try:
+                ts = [float(t) for t in body["t"]]
+            except (KeyError, TypeError, ValueError):
+                raise ValueError("Which picks?")
+            if what == "tiles":
+                return self._zipped(h.tiles(ts, float(body.get("length") or 2.5), source))
+            if what == "zip":
+                return self._temp_file(*h.picks_file(ts, source))
+            if what == "keep" and not source:
+                return self._json({"changed": h.keep(ts, bool(body.get("keep")))})
+            self._error(404, "Not found")
+
         def _history(self, what):
             q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
             source = q.get("file") or None
@@ -60,14 +96,22 @@ def make_handler(engine):
                 return self._json(h.range(source))
             if what == "pick":
                 return self._json({"t": h.find_pick(float(q["t"]), q.get("dir") == "next", source)})
+            if what == "runs":
+                return self._json_zip(h.runs(source))
+            if what == "run":
+                return self._json_zip(h.run(float(q["t"]), source))
+            if what == "kept":
+                return self._json_zip(h.kept())
+            if what == "pick.csv":
+                name, body = h.pick_file(float(q["t"]), source)
+                return self._send(200, body, "text/csv", {"Content-Disposition": f'attachment; filename="{name}"'})
+            if what == "run.zip":
+                return self._temp_file(*h.run_file(float(q["t"]), source))
             a, b = float(q["from"]), float(q["to"])
             if what == "day":
                 return self._json_zip(h.overview(a, b, source))
             if what == "window":
-                body = h.window(a, b, source)  # already zipped
-                if "gzip" in (self.headers.get("Accept-Encoding") or ""):
-                    return self._send(200, body, "application/json", {"Content-Encoding": "gzip"})
-                return self._send(200, gzip.decompress(body), "application/json")
+                return self._zipped(h.window(a, b, source))
             self._error(404, "Not found")
 
         def _error(self, code, message):
@@ -78,14 +122,14 @@ def make_handler(engine):
             raw = self.rfile.read(length) if length else b"{}"
             return json.loads(raw or b"{}")
 
-        def _file(self, path, ctype=None, download_name=None, cache="no-store"):
+        def _file(self, path, ctype=None, download_name=None):
             with open(path, "rb") as f:
                 body = f.read()
             extra = {}
             if download_name:
                 extra["Content-Disposition"] = f'attachment; filename="{download_name}"'
             ctype = ctype or TYPES.get(os.path.splitext(path)[1], "application/octet-stream")
-            self._send(200, body, ctype, extra, cache)
+            self._send(200, body, ctype, extra)
 
         # -- routes --
         def do_GET(self):
@@ -107,17 +151,9 @@ def make_handler(engine):
                     self._json(engine.status())
                 elif path == "/api/settings":
                     self._json(engine.settings.get())
-                elif path == "/api/recordings":
-                    self._json(engine.recorder.list())
                 elif path == "/api/replay-files":
                     names = sorted(n for n in os.listdir(replay_dir()) if FILE_RE.match(n))
                     self._json(names)
-                elif path.startswith("/thumb/"):
-                    svg = engine.recorder.thumbnail(unquote(path[len("/thumb/"):]))
-                    if not svg:
-                        return self._error(404, "No thumbnail yet")
-                    # The page adds ?v=<saved time>, so a thumbnail never changes under its address
-                    self._file(svg, "image/svg+xml", cache="max-age=604800, immutable")
                 elif path.startswith("/recordings/"):
                     name = unquote(path[len("/recordings/"):])
                     file_path = safe_path(name)
@@ -168,21 +204,8 @@ def make_handler(engine):
                 body = self._body()
                 if path == "/api/settings":
                     self._json(engine.update_settings(body))
-                elif path == "/api/record/start":
-                    minutes = body.get("minutes") or engine.settings.get()["record_minutes"]
-                    minutes = float(minutes)
-                    if not 0.05 <= minutes <= 240:
-                        raise ValueError("Recording length must be between 0.05 and 240 minutes")
-                    self._json({"name": engine.recorder.start(minutes, "manual")})
-                elif path == "/api/record/stop":
-                    engine.recorder.stop("stopped from web page")
-                    self._json({"ok": True})
-                elif path == "/api/recordings/delete":
-                    engine.recorder.delete(body.get("name"))
-                    self._json({"ok": True})
-                elif path == "/api/recordings/keep":
-                    engine.recorder.set_keep(body.get("name"), bool(body.get("keep")))
-                    self._json({"ok": True})
+                elif path.startswith("/api/history/"):
+                    self._history_post(path[len("/api/history/"):], body)
                 else:
                     self._error(404, "Not found")
             except (ValueError, json.JSONDecodeError) as e:

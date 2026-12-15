@@ -7,10 +7,9 @@ The Pi reads up to 10 pressure sensors through a Waveshare High-Precision AD HAT
 web page you open over OpenVPN. The page has:
 
 - a **live pressure chart** with all enabled channels, plus solenoid lanes when solenoid data is available
-- **recording to CSV**, all the time while the robot is picking (on by default), plus Start/Stop and a timetable
-- a **History page** (*Look back*) for going back to any past pick, without downloading anything
-- a **recordings list** where you can download or delete files. Files older than 30 days are deleted
+- **recording to CSV**, by itself, whenever the robot is picking. Files older than 30 days are deleted
   automatically, and the oldest go early if the SD card runs low.
+- a **History page** (*Look back*): every run of picks as a wall of tiles, coloured by how many channels were weak
 - **settings**: channel names and calibration, sample rate, retention, and so on
 
 It uses only the Python standard library, because the PMT Pis have no internet access for `pip`.
@@ -61,33 +60,63 @@ The Pi's clock is synced from the robot PC's time server with `set-time-source.s
 **Look back** on the live page opens History in its own tab. It's always in light mode, so it can't be mistaken for live
 data, and live carries on as normal for everyone.
 
-- Go back a number of minutes, go to a date and time, click a timeline, or step with **Previous / Next pick** (arrow keys).
-- **Play** (space bar) at full speed or slower, or drag the chart to move through a pick by hand.
-- The address bar always links to the pick on show, so it can be sent to someone else.
-- **Keep** stops clean-up from ever deleting that recording.
+**Runs** are listed on the left. A run is one SKU; going 20 minutes without a pick also ends it. The coloured bar shows
+the mix of labels. If the SKU isn't known, runs are split by the gaps only.
+
+**Tiles**: opening a run shows every pick as a small chart with a coloured border. Filter by label, or sort by time or
+weakest first. Clicking a tile opens the pick above. **Previous / Next pick** (arrow keys) then follow the tiles.
+
+You can also go back a number of minutes, go to a date and time, or click a timeline. **Play** (space bar) at full speed
+or slower, or drag the chart to move through a pick by hand. The address bar always links to the pick on show.
+
+- **Keep pick** saves the pick as a small CSV of its own, which clean-up never deletes. They're under *Kept picks*.
+- **Download pick**, **Download run** (a zip with the raw data and a table of the picks), or **Select** several tiles
+  and download those (a zip with one CSV per pick).
 - *Open a CSV from somewhere else* shows a file from another robot or from `logger2.py` on its own.
 
-The recording CSVs are the only store, however old. History joins them into one timeline. Grey parts marked "not picking"
-have no recording: files start 5 s before the first pick and stop after 10 minutes without one. If the live page says
-*Record all the time while picking* is off, as on a Pi set up before this was the default, tick it once.
+### Labels
+
+Labels are only what was measured: nothing is inferred about why.
+
+| Label | Border |
+|---|---|
+| All strong | green |
+| 1 weak, 2 weak, 3+ weak | yellow, orange, red |
+| All plugged, or not measured | grey |
+
+For each channel of each pick, PMTemp measures how far below ambient it was held, just before release. A channel is **weak**
+if that's under 80% (a setting) of the best in the run. The limit is the dashed red line on the charts. As it's relative
+to the run, a poor vacuum supply for a whole run shows as a poorer *best vacuum* in the run's heading, not as weak picks.
+
+A **plugged** channel (an ejector with no cups on it) reads the same on every pick: within 1 kPa over 20 picks, or within
+0.8 kPa over a whole run of 10 to 19. It's drawn grey and not counted. In a run of fewer than 10 picks it can't be told apart.
+
+Labels are worked out when you look, so changing the limit relabels old picks too. Kept picks hold on to the label they had.
 
 ## Recording files
 
-`PP18_continuous_2026-12-15_14-02-10__<SKU>.csv`: robot, kind, start time, SKU. The robot comes from *PikPak name* in
-Settings. If nobody has set that, it's taken from the Pi's hostname (`pp018-pmt` gives `PP18`). Simulated data has `SIM`
-in the name.
-
-After the pressures and solenoids come these columns:
+`PP18_2026-12-15_15-00.csv` holds 15:00:00 to just before 16:00:00. Only picking is recorded: from 5 s before the
+first pick until there have been no picks for 10 minutes. When picking starts again in the same hour, the same file carries
+on. An hour only gets a second file (`..._15-00_2.csv`) if the first can't be carried on, for example because the channels changed or the
+power was cut. The robot comes from *PikPak name* in Settings, or else from the Pi's hostname (`pp018-pmt` gives `PP18`).
+Simulated data has `SIM` in the name.
 
 | Column | What |
 |---|---|
-| `sku`, `pikpak` | On the first row only |
-| `pick` | 1, 2, 3... on every row from one pick's start to the next. Blank before the first pick |
-| `pick_id` | On the first row of each pick, e.g. `PP18-20261215-140210-350` |
-| `pick_label` | Empty for now, for labelling picks later |
+| `timestamp` | Seconds since the start of the hour |
+| `human_time`, `reading_number` | |
+| one per channel | Pressure, kPa |
+| `solenoid_vacuum`, `solenoid_eject` | Blank without solenoid data |
+| `sku` | On the first row, and wherever it changes |
+| `pikpak` | On the first row |
+| `pick` | 1, 2, 3... through the file, on every row from one pick's start to the next |
+| `pick_id` | On the first row of each pick, e.g. `PP18-20261215-150210-350` |
 
-Continuous files change over as a pick starts, so no pick is split between two files. Beside a CSV there can be an `.svg`
-(thumbnail), an `.idx` (pick times, rebuilt if missing) and a `.keep` (marked Keep).
+A pick's own CSV is the same, but its `timestamp` counts from the pick's start, and the first row also has `pick_result`, `weak_channels`,
+`plugged_channels`, `held_kpa` and `vacuum_pct`.
+
+In `~/pmtemp-data`, recordings are in `recordings/` and kept picks in `picks/`. The `.idx` beside each CSV is rebuilt if
+it's missing. Files from older versions (`continuous_...`, `episode_...`) still show in History.
 
 ## Run locally (simulator and CSV replay)
 
@@ -131,8 +160,8 @@ The defaults (`0.002421`, `-0.00842`) come from the old `config.yaml`.
 
 1. Live data, CSV recording, settings ✔
 2. Heart-monitor view and CSV replay ✔
-3. Recording scheduler on the web page ✔
+3. Recording scheduler on the web page (since removed: everything is recorded) ✔
 4. "Get Latest Software" button (GitHub through the robot PC, with zip upload as a fallback) ✔
 5. Recording all the time while picking, and the History page ✔
-6. Labelling picks, then flagging bad ones automatically
+6. Runs, pick tiles, weak and plugged labels, kept picks ✔
 7. Solenoid states from ROS1 (PP7) and ROS2 (PP18)

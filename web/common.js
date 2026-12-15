@@ -106,6 +106,8 @@ function drawGrid(g) {
   ctx.restore();
 }
 
+let traceColor = (c) => COLORS[c % COLORS.length];  // the History page greys out plugged channels
+
 // Draw each channel of pts (array of rows) using xFn(t) -> px.
 function drawTraces(g, pts, xFn, alpha, width, xMin, xMax) {
   if (!pts.length) return;
@@ -119,7 +121,7 @@ function drawTraces(g, pts, xFn, alpha, width, xMin, xMax) {
     ctx.beginPath();
     ctx.rect(xMin, L.top - 2, xMax - xMin, L.h + 4);
     ctx.clip();
-    ctx.strokeStyle = COLORS[c % COLORS.length];
+    ctx.strokeStyle = traceColor(c);
     ctx.beginPath();
     for (let i = 0; i < pts.length; i++) {
       const x = xFn(pts[i][0]), y = yOf(L, pts[i][1 + c]);

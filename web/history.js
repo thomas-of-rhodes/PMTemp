@@ -144,6 +144,7 @@ function moveTo(t) {
 // Show a whole pick: the dots stop where the sweep ends.
 async function showPick(p) {
   say("");
+  followPick(p).catch((e) => say(e.message));
   setPlaying(false);
   await moveTo(p);
   pos = sweepEnd(p) - 0.001;
@@ -153,6 +154,9 @@ async function showPick(p) {
 
 async function step(dir) {
   if (pos === null) return;
+  const inTiles = stepInTiles(currentPick() ?? pos, dir);
+  if (inTiles) return showPick(inTiles.t);
+  if (inTiles === null) return say("That's the last of the picks shown below.");
   try {
     const { t } = await getJSON(`/api/history/pick?t=${currentPick() ?? pos}&dir=${dir}${srcParam}`);
     if (t === null) return say(dir === "next" ? "That's the newest pick." : "That's the oldest pick.");
@@ -220,7 +224,7 @@ function drawDots(g, r, x) {
   for (let c = 0; c < channels.length; c++) {
     ctx.beginPath();
     ctx.arc(x, yOf(g.laneOf[c], r[1 + c]), 4.5, 0, Math.PI * 2);
-    ctx.fillStyle = COLORS[c % COLORS.length];
+    ctx.fillStyle = traceColor(c);
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = "#fff";
@@ -247,6 +251,24 @@ function drawLabels(g, items) {
   ctx.textBaseline = "top";
   ctx.fillStyle = cssVar("--grid-label");
   for (const [x, text] of items) ctx.fillText(text, x, g.H - g.padB + 4);
+}
+
+// Where a channel starts to count as weak, in the run on show
+function drawLimit(g) {
+  const s = runSet && runSet.summary, p = currentPick();
+  if (!s || s.limit_kpa === null || p === null || !findPick(runSet.items, p)) return;
+  ctx.save();
+  ctx.strokeStyle = ctx.fillStyle = "rgba(198,40,40,.6)";
+  ctx.setLineDash([5, 4]);
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "bottom";
+  g.lanes.forEach((L, i) => {
+    const y = Math.round(yOf(L, s.limit_kpa)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(g.padL, y); ctx.lineTo(g.padL + g.plotW, y); ctx.stroke();
+    if (!i) ctx.fillText("weak above this line", g.padL + g.plotW - 4, y - 1);
+  });
+  ctx.restore();
 }
 
 // The last row at pos, unless the recording has a hole there
@@ -382,7 +404,8 @@ function buildLegend() {
     const d = document.createElement("div");
     d.className = "item";
     d.innerHTML = `<span class="sw" style="background:${COLORS[i % COLORS.length]}"></span>
-      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">kPa</span>`;
+      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">kPa</span>
+      <span class="verdict" id="lx${i}"></span>`;
     d.querySelector(".name").textContent = name;
     el.appendChild(d);
   });
@@ -394,7 +417,20 @@ function showDetails(r, ready) {
   const p = currentPick(), list = pickList();
   const inDay = day ? list.slice(lower(list, day.from), lower(list, day.to)) : [];
   $("#pick-info").textContent = p === null ? ""
-    : `· pick ${(lower(inDay, p) + 1).toLocaleString()} of ${inDay.length.toLocaleString()} that day`;
+    : `pick ${(lower(inDay, p) + 1).toLocaleString()} of ${inDay.length.toLocaleString()} that day`;
+  const info = p === null ? null : pickInfo(p), chip = $("#pick-label");
+  chip.classList.toggle("hidden", !info);
+  if (info) {
+    const label = labelOf(labelKey(info)), n = bits(info.weak);
+    chip.textContent = n > 3 ? `${n} weak` : n === 3 ? "3 weak" : label.text;
+    chip.style.background = label.color;
+  }
+  channels.forEach((name, i) => {
+    const el = document.getElementById(`lx${i}`), c = info ? info.channels.indexOf(name) : -1;
+    const ok = c >= 0 && measured(info), plug = ok && info.plugged >> c & 1, weak = ok && info.weak >> c & 1;
+    el.className = "verdict" + (weak ? " weak" : "");
+    el.textContent = !ok ? "" : plug ? "plugged" : `${weak ? "weak: " : ""}held ${info.held[c]} kPa, ${info.pct[c]}%`;
+  });
   $("#tl-day-label").textContent = new Date(pos * 1000)
     .toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   $("#tl-day-info").textContent = day ? `${inDay.length.toLocaleString()} picks` : "loading…";
@@ -407,16 +443,17 @@ function showDetails(r, ready) {
     gap.querySelector("span").textContent = ready && !tooNew
       ? "Nothing was recorded at this time. Previous and Next pick jump to the nearest." : "";
   }
-  const own = segNow && !source;
-  $("#keep").classList.toggle("hidden", !own);
-  $("#download").classList.toggle("hidden", !own);
-  $("#pill-sim").classList.toggle("hidden", !(segNow && segNow.simulated));
-  $("#pill-sku").textContent = (segNow && segNow.sku) || "";
-  if (own) {
-    $("#keep").textContent = segNow.keep ? "Kept ✓" : "Keep";
-    $("#download").href = `/recordings/${encodeURIComponent(segNow.file)}`;
-    $("#download").title = segNow.file;
+  $("#keep").classList.toggle("hidden", p === null || !!source);
+  $("#download").classList.toggle("hidden", p === null);
+  if (p !== null) {
+    $("#keep").textContent = isKept(p) ? "★ Kept" : "Keep pick";
+    $("#download").href = `/api/history/pick.csv?t=${p}${srcParam}`;
   }
+  const hour = segNow && !source && !segNow.kept;
+  $("#download-hour").classList.toggle("hidden", !hour);
+  if (hour) $("#download-hour").href = `/recordings/${encodeURIComponent(segNow.file)}`;
+  $("#pill-sim").classList.toggle("hidden", !(segNow && segNow.simulated));
+  $("#pill-sku").textContent = info && info.sku ? skuName(info.sku) : "";
   if (!$("#at-form").contains(document.activeElement)) {
     $("#at-date").value = fmtStamp(pos).slice(0, 10);
     $("#at-time").value = fmtStamp(pos).slice(11);
@@ -447,9 +484,12 @@ function frame(now) {
     channels = segNow.channels;
     buildLegend();
   }
+  const p = currentPick(), info = p === null ? null : pickInfo(p);
+  traceColor = (c) => (info && info.plugged >> info.channels.indexOf(channels[c]) & 1 ? PLUG_GREY : COLORS[c % COLORS.length]);
   const g = geometry();
   ctx.clearRect(0, 0, g.W, g.H);
   drawGrid(g);
+  if (view !== "strip") drawLimit(g);
   const r = view === "strip" ? drawStrip(g) : drawHeart(g);
   showDetails(r, ready);
   drawTimeline($("#tl-near"), ...nearRange(), true);
@@ -524,14 +564,10 @@ document.addEventListener("keydown", (e) => {
 });
 
 $("#keep").onclick = async () => {
-  if (!segNow) return;
-  const file = segNow.file, keep = !segNow.keep;
-  try {
-    await post("/api/recordings/keep", { name: file, keep });
-    for (const c of chunks.values()) for (const s of c.segments || []) if (s.file === file) s.keep = keep;
-    say(keep ? `Clean-up will never delete ${file}.` : `${file} will be cleaned up as normal.`);
-    dirty = true;
-  } catch (e) { say(e.message); }
+  const p = currentPick();
+  if (p === null) return;
+  try { await keepPicks([p], !isKept(p)); } catch (e) { say(e.message); }
+  dirty = true;
 };
 
 $("#copy").onclick = async () => {
@@ -583,9 +619,9 @@ async function start() {
       banner.innerHTML = `This is a file that was uploaded, not this robot's history. <a href="/history">Back to this robot</a>`;
       $("#ago-form").classList.add("hidden");
       $("#latest").textContent = "Last pick";
-    } else if (!st.recording.continuous_on) {
+    } else if (!st.recording.on) {
       banner.className = "banner warn";
-      banner.textContent = "Nothing new is being added to History: \"Record all the time while picking\" is off. Turn it on under Record on the live page.";
+      banner.textContent = "Nothing new is being added to History: \"Record while picking\" is off. Turn it on under Recording on the live page.";
     }
     for (const f of await getJSON("/api/replay-files")) {
       const o = document.createElement("option");
@@ -595,6 +631,8 @@ async function start() {
   } catch (e) { say(`Pi unreachable: ${e.message}`); }
   await refreshRange();
   requestAnimationFrame(frame);
+  loadRuns().catch((e) => say(e.message));
+  loadKept().catch((e) => say(e.message));
   // "+" in a link reads back as a space
   const asked = query.get("t") ? new Date(query.get("t").replace(" ", "+")) / 1000 : NaN;
   if (isFinite(asked)) return goTo(asked + 0.001);
@@ -604,7 +642,8 @@ async function start() {
   }
   return latest();
 }
-start().catch((e) => say(e.message));
+// After tiles.js, which this needs, has loaded too
+window.addEventListener("DOMContentLoaded", () => start().catch((e) => say(e.message)));
 
 // While looking at today, keep up with what is still being recorded.
 setInterval(() => {

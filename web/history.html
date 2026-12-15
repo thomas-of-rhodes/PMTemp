@@ -19,10 +19,10 @@
   </div>
 </header>
 
-<main>
+<main class="hist">
   <div id="banner" class="banner hidden"></div>
 
-  <section class="card">
+  <section class="card bar-card">
     <div class="hist-bar">
       <form id="ago-form">
         <label>Go back <input id="ago" type="number" min="0" step="any" value="15"> min</label>
@@ -37,9 +37,17 @@
     </div>
   </section>
 
-  <section class="card">
+  <aside class="card runs-card">
+    <h2>Runs</h2>
+    <label id="sku-wrap" class="hidden"><select id="sku-filter" aria-label="SKU"></select></label>
+    <p id="runs-note" class="muted small"></p>
+    <div id="runs" class="runs"></div>
+  </aside>
+
+  <div class="hist-main">
+  <section class="card" id="viewer">
     <div class="card-head">
-      <h2>Past pressure <span id="pick-info" class="muted small"></span></h2>
+      <h2><span id="pick-label" class="chip hidden"></span> <span id="pick-info" class="muted small"></span></h2>
       <div class="controls">
         <div class="seg" id="view-seg">
           <button type="button" data-view="heart">Heart monitor</button>
@@ -83,11 +91,36 @@
       </label>
       <span class="muted small">Drag the chart to move through a pick</span>
       <span class="spacer"></span>
-      <button id="keep" class="ghost hidden" type="button" title="Stop clean-up from ever deleting this recording">Keep</button>
-      <a id="download" class="button hidden" href="#">Download CSV</a>
+      <button id="keep" class="ghost hidden" type="button" title="Save this pick as a CSV of its own that clean-up never deletes">Keep pick</button>
+      <a id="download" class="button hidden" href="#">Download pick</a>
+      <a id="download-hour" class="plain small hidden" href="#">Whole hour</a>
       <button id="copy" class="ghost" type="button">Copy link</button>
     </div>
     <p id="msg" class="muted small"></p>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <div><h2 id="tiles-title">Picks</h2><div id="tiles-info" class="muted small"></div></div>
+      <div class="controls">
+        <label>Sort <select id="tile-sort">
+          <option value="new">Newest first</option>
+          <option value="old">Oldest first</option>
+          <option value="weak">Weakest first</option>
+        </select></label>
+        <button id="select" class="ghost" type="button">Select</button>
+        <a id="run-zip" class="plain small hidden" href="#" title="The run's recordings and a table of its picks. A long run can take a minute to prepare.">Download run</a>
+      </div>
+    </div>
+    <div class="seg labels" id="label-seg"></div>
+    <div id="select-bar" class="row select-bar hidden">
+      <span id="select-count"></span>
+      <button id="select-all" class="ghost" type="button">All shown</button>
+      <button id="select-none" class="ghost" type="button">None</button>
+      <button id="select-keep" type="button">Keep</button>
+      <button id="select-zip" type="button">Download</button>
+    </div>
+    <div id="tiles" class="tiles"><div id="tiles-space"></div><p id="tiles-empty" class="muted hidden">No picks to show.</p></div>
   </section>
 
   <section class="card">
@@ -112,9 +145,11 @@
       </div>
     </details>
   </section>
+  </div>
 </main>
 
 <script src="/static/common.js"></script>
 <script src="/static/history.js"></script>
+<script src="/static/tiles.js"></script>
 </body>
 </html>

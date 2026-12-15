@@ -1,4 +1,4 @@
-"""Runs heavy file work (thumbnails, indexing, reading history) in separate processes.
+"""Runs heavy file work (indexing, reading history, making zips) in separate processes.
 
 Python runs only one thread at a time, and reading the ADC takes dozens of tiny system
 calls per sample, each of which can lose its turn. One busy thread is enough to wreck

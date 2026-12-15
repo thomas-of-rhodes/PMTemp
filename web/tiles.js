@@ -1,0 +1,424 @@
+"use strict";
+// History page: the list of runs, and the open run (or the kept picks) as a wall of tiles.
+// Works with history.js, which draws the pick that is opened.
+
+const LABELS = [   // by number of weak channels; 3 stands for 3 or more
+  { color: "#1a9c5b", text: "All strong", badge: "✓" },
+  { color: "#d9ac00", text: "1 weak", badge: "1" },
+  { color: "#e8710a", text: "2 weak", badge: "2" },
+  { color: "#c62828", text: "3+ weak", badge: "3" },
+];
+const PLUGGED = { color: "#8895a3", text: "All plugged", badge: "P" };
+const UNMEASURED = { color: "#b9c2cc", text: "Not measured", badge: "?" };
+const PLUG_GREY = "#b4bdc7";
+const TILE_MIN_W = 132, TILE_GAP = 8, MAX_PICKED = 1000;
+
+let runs = [];                  // summaries, newest first
+let keptSet = null;             // {kind: "kept", items}: every kept pick
+let runSet = null;              // {kind: "run", summary, items}: the run being looked at
+let openSet = null;             // whichever of those the tiles show
+let order = [];                 // the items on show, filtered and sorted
+let filter = "all", sortBy = pref("tileSort", "new");
+let selecting = false, anchorTile = null;
+const selected = new Set();     // pick starts
+const traces = new Map();       // pick start -> {x, y}, or "wait"
+
+const bits = (m) => { let n = 0; for (; m; m >>= 1) n += m & 1; return n; };
+const measured = (item) => item.pct.length > 0 && item.pct[0] >= 0;
+function labelKey(item) {
+  if (!measured(item)) return "none";
+  if (item.plugged === (1 << item.channels.length) - 1) return "plugged";
+  return String(Math.min(3, bits(item.weak)));
+}
+const labelOf = (key) => key === "none" ? UNMEASURED : key === "plugged" ? PLUGGED : LABELS[Math.min(3, +key)];
+// The worst channel that counts, as % of the run's best vacuum
+function weakest(item) {
+  if (!measured(item)) return 1000;
+  const p = item.pct.filter((_, c) => !(item.plugged >> c & 1));
+  return p.length ? Math.min(...p) : 999;
+}
+
+function findPick(items, t) {   // items are sorted by time, oldest first
+  const i = lower(items, t - 0.005, (x) => x.t);
+  return i < items.length && Math.abs(items[i].t - t) < 0.005 ? items[i] : null;
+}
+// What is known about the pick that started at t
+const pickInfo = (t) => (runSet && findPick(runSet.items, t)) || (keptSet && findPick(keptSet.items, t)) || null;
+const isKept = (t) => !!(keptSet && findPick(keptSet.items, t));
+
+// ---------------------------------------------------------------- runs
+async function loadRuns() {
+  const d = await getJSON(`/api/history/runs?x=1${srcParam}`);
+  runs = d.runs;
+  $("#runs-note").textContent = d.waiting
+    ? `Reading ${d.waiting} older recording${d.waiting === 1 ? "" : "s"}… they'll appear here when done.` : "";
+  const skus = [...new Set(runs.map((r) => r.sku).filter(Boolean))].sort();
+  const sel = $("#sku-filter"), was = sel.value;
+  sel.innerHTML = `<option value="">All SKUs</option>`;
+  for (const s of skus) sel.add(new Option(s, s));
+  sel.value = skus.includes(was) ? was : "";
+  $("#sku-wrap").classList.toggle("hidden", skus.length < 2);
+  drawRuns();
+  return d.waiting;
+}
+
+async function loadKept() {
+  if (source) return;
+  const d = await getJSON("/api/history/kept");
+  keptSet = { kind: "kept", items: d.picks.reverse() };
+  if (openSet && openSet.kind === "kept") { openSet = keptSet; arrange(); }
+  drawRuns();
+  dirty = true;
+}
+
+const clock = (t) => fmtStamp(t).slice(11, 16);
+const dayName = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+const skuName = (s) => (s ? s.replace(/_/g, " ") : "Unknown SKU");
+
+function drawRuns() {
+  const box = $("#runs");
+  const top = box.scrollTop;
+  box.innerHTML = "";
+  const card = (on, title, line, counts, click) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "run" + (on ? " on" : "");
+    b.innerHTML = `<b></b><span></span><i class="mix"></i>`;
+    b.querySelector("b").textContent = title;
+    b.querySelector("span").textContent = line;
+    const total = Object.values(counts).reduce((s, n) => s + n, 0) || 1;
+    for (const k of ["0", "1", "2", "3", "plugged", "none"]) {
+      const n = k === "3" ? Object.entries(counts).reduce((s, [c, m]) => s + (+c >= 3 ? m : 0), 0) : counts[k] || 0;
+      if (!n) continue;
+      const bar = document.createElement("i");
+      bar.style.width = `${(100 * n) / total}%`;
+      bar.style.background = labelOf(k).color;
+      b.querySelector(".mix").appendChild(bar);
+    }
+    b.onclick = click;
+    box.appendChild(b);
+  };
+  if (keptSet && keptSet.items.length) {
+    const counts = {};
+    for (const i of keptSet.items) counts[labelKey(i)] = (counts[labelKey(i)] || 0) + 1;
+    card(openSet === keptSet, "★ Kept picks", `${keptSet.items.length} saved for good`, counts, () => openTiles(keptSet));
+  }
+  const sku = $("#sku-filter").value;
+  for (const r of runs) {
+    if (sku && r.sku !== sku) continue;
+    const on = openSet && openSet.kind === "run" && Math.abs(openSet.summary.start - r.start) < 0.01;
+    card(on, (r.simulated ? "SIM · " : "") + skuName(r.sku),
+      `${dayName(r.start)}, ${clock(r.start)}–${clock(r.end)} · ${r.picks.toLocaleString()} pick${r.picks === 1 ? "" : "s"}`,
+      r.counts, () => openRun(r.start).catch((e) => say(e.message)));
+  }
+  if (!box.children.length) box.innerHTML = `<p class="muted small">No runs yet. They appear as the robot picks.</p>`;
+  box.scrollTop = top;
+}
+
+async function fetchRun(t) {
+  const d = await getJSON(`/api/history/run?t=${t}${srcParam}`);
+  if (!d.run) return null;
+  const n = d.run.channels.length;
+  return { kind: "run", summary: d.run, items: d.t.map((at, k) => ({
+    t: at, channels: d.run.channels, sku: d.run.sku, weak: d.weak[k], plugged: d.plugged[k],
+    pct: d.pct.slice(k * n, k * n + n), held: d.held.slice(k * n, k * n + n) })) };
+}
+
+// Open a run from the list
+async function openRun(t) {
+  const set = await fetchRun(t);
+  if (!set) return say("That run isn't in the recordings any more.");
+  runSet = set;
+  openTiles(set);
+  const worst = set.items.filter(measured).sort((a, b) => weakest(a) - weakest(b))[0];
+  if (worst) await showPick((sortBy === "weak" ? worst : order[0] || worst).t);
+}
+
+// Called for every pick that is opened, however it was reached
+async function followPick(p) {
+  if (openSet && openSet.kind === "kept" && isKept(p)) { markTile(p); return; }
+  if (!runSet || !findPick(runSet.items, p)) {
+    const set = await fetchRun(p);
+    if (!set) { markTile(p); return; }
+    runSet = set;
+  }
+  if (openSet !== runSet) openTiles(runSet); else markTile(p);
+  dirty = true;
+}
+
+// ---------------------------------------------------------------- the open run
+function openTiles(set) {
+  const same = openSet && openSet.kind === set.kind && (set.kind === "kept" || openSet.summary.start === set.summary.start);
+  openSet = set;
+  if (!same) { filter = "all"; selected.clear(); setSelecting(false); $("#tiles").scrollTop = 0; }
+  arrange();
+  drawRuns();
+  dirty = true;
+}
+
+function arrange() {
+  const s = openSet.summary;
+  $("#tiles-title").textContent = s ? skuName(s.sku) : "Kept picks";
+  if (s) {
+    const mins = (s.end - s.start) / 60, words = [`${dayName(s.start)}, ${clock(s.start)}–${clock(s.end)}`,
+      `${s.picks.toLocaleString()} picks`];
+    if (s.picks > 5 && mins > 0.2) words.push(`${((s.picks - 1) / mins).toFixed(1)} a minute`);
+    if (s.best_kpa !== null) words.push(`best vacuum ${s.best_kpa} kPa`, `weak above ${s.limit_kpa} kPa`);
+    if (s.plugged_channels.length) words.push(`plugged: ${s.plugged_channels.join(", ")}`);
+    $("#tiles-info").textContent = words.join(" · ");
+  } else $("#tiles-info").textContent = "Each has a CSV of its own, which clean-up never deletes.";
+  $("#run-zip").classList.toggle("hidden", !s);
+  if (s) $("#run-zip").href = `/api/history/run.zip?t=${s.start}${srcParam}`;
+
+  const counts = { all: openSet.items.length };
+  for (const i of openSet.items) counts[labelKey(i)] = (counts[labelKey(i)] || 0) + 1;
+  if (!counts[filter]) filter = "all";
+  const seg = $("#label-seg");
+  seg.innerHTML = "";
+  for (const k of ["all", "0", "1", "2", "3", "plugged", "none"]) {
+    if (!counts[k]) continue;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.classList.toggle("on", k === filter);
+    b.textContent = `${k === "all" ? "All" : labelOf(k).text} ${counts[k].toLocaleString()}`;
+    if (k !== "all") b.style.boxShadow = `inset 0 -3px ${labelOf(k).color}`;
+    b.onclick = () => { filter = k; $("#tiles").scrollTop = 0; arrange(); };
+    seg.appendChild(b);
+  }
+  order = filter === "all" ? openSet.items.slice() : openSet.items.filter((i) => labelKey(i) === filter);
+  if (sortBy === "new") order.reverse();
+  if (sortBy === "weak") order.sort((a, b) => weakest(a) - weakest(b) || a.t - b.t);
+  clearTiles();
+  layoutTiles();
+}
+
+// Where Previous and Next should go while the tiles are narrowed down, or undefined if they
+// should simply go through every pick in time
+function stepInTiles(from, dir) {
+  if (!openSet || (filter === "all" && sortBy !== "weak" && openSet.kind === "run")) return undefined;
+  const at = order.findIndex((i) => Math.abs(i.t - from) < 0.005);
+  if (sortBy === "weak") return at < 0 ? order[0] : order[at + (dir === "next" ? 1 : -1)] || null;
+  const later = order.filter((i) => (dir === "next" ? i.t > from + 0.005 : i.t < from - 0.005));
+  return later.length ? later.reduce((a, b) => (Math.abs(a.t - from) < Math.abs(b.t - from) ? a : b)) : null;
+}
+
+// ---------------------------------------------------------------- tiles: only those in view exist
+let cols = 1, tileW = 0, tileH = 0;
+const live = new Map();         // position in order -> element
+
+function clearTiles() {
+  for (const el of live.values()) el.remove();
+  live.clear();
+}
+
+function layoutTiles() {
+  const box = $("#tiles"), W = box.clientWidth - 4;
+  if (W <= 0) return;
+  const c = Math.max(2, Math.floor((W + TILE_GAP) / (TILE_MIN_W + TILE_GAP)));
+  const w = (W - TILE_GAP * (c - 1)) / c;
+  if (c !== cols || w !== tileW) clearTiles();
+  cols = c; tileW = w; tileH = Math.round(w * 0.92);
+  $("#tiles-space").style.height = `${Math.ceil(order.length / cols) * (tileH + TILE_GAP)}px`;
+  $("#tiles-empty").classList.toggle("hidden", order.length > 0);
+  fillTiles();
+}
+
+function fillTiles() {
+  const box = $("#tiles"), row = tileH + TILE_GAP;
+  if (!tileH) return;
+  const first = Math.max(0, Math.floor(box.scrollTop / row) - 1) * cols;
+  const last = Math.min(order.length, (Math.ceil((box.scrollTop + box.clientHeight) / row) + 1) * cols);
+  for (const [i, el] of live) if (i < first || i >= last) { el.remove(); live.delete(i); }
+  for (let i = first; i < last; i++) if (!live.has(i)) live.set(i, makeTile(i));
+  clearTimeout(fillTiles.timer);
+  fillTiles.timer = setTimeout(fetchTraces, 80);   // not for every tile that flies past
+}
+
+function makeTile(i) {
+  const item = order[i], label = labelOf(labelKey(item)), el = document.createElement("button");
+  el.type = "button";
+  el.className = "tile";
+  el.style.cssText = `left:${(i % cols) * (tileW + TILE_GAP)}px;top:${Math.floor(i / cols) * (tileH + TILE_GAP)}px;` +
+    `width:${tileW}px;height:${tileH}px;border-color:${label.color}`;
+  el.innerHTML = `<canvas></canvas><span class="cap"></span><span class="badge"></span>`;
+  el.querySelector(".cap").textContent = (openSet.kind === "kept" ? `${dayName(item.t)} ` : "") +
+    (openSet.kind === "kept" ? clock(item.t) : fmtStamp(item.t).slice(11));
+  const badge = el.querySelector(".badge");
+  const n = bits(item.weak);
+  badge.textContent = n > 3 ? n : label.badge;
+  badge.style.background = label.color;
+  const weak = item.channels.filter((_, c) => item.weak >> c & 1);
+  el.title = `${label.text}${weak.length ? `: ${weak.join(", ")}` : ""}`;
+  el.onclick = (e) => clickTile(i, e);
+  styleTile(el, item);
+  $("#tiles-space").appendChild(el);
+  const trace = traces.get(item.t);
+  if (trace && trace !== "wait") drawTile(el, item, trace);
+  return el;
+}
+
+function styleTile(el, item) {
+  el.classList.toggle("current", pos !== null && Math.abs((currentPick() ?? 0) - item.t) < 0.005);
+  el.classList.toggle("picked", selected.has(item.t));
+  el.classList.toggle("star", openSet.kind !== "kept" && isKept(item.t));
+}
+const restyle = () => { for (const [i, el] of live) styleTile(el, order[i]); };
+
+async function fetchTraces() {
+  const want = [...live.keys()].map((i) => order[i].t).filter((t) => !traces.has(t)).slice(0, 60);
+  if (!want.length) return;
+  for (const t of want) traces.set(t, "wait");
+  try {
+    const d = await post("/api/history/tiles", { t: want, length: viewCfg.sweep_s, file: source });
+    for (const tile of d.tiles) traces.set(tile.t, tile);
+    for (const [i, el] of live) {
+      const trace = traces.get(order[i].t);
+      if (want.includes(order[i].t) && trace !== "wait") drawTile(el, order[i], trace);
+    }
+  } catch (e) { say(`Could not load tiles: ${e.message}`); }
+  for (const t of want) if (traces.get(t) === "wait") traces.delete(t);
+  if (traces.size > 3000) for (const t of [...traces.keys()].slice(0, 1500)) traces.delete(t);
+  if ([...live.keys()].some((i) => !traces.has(order[i].t))) fillTiles();
+}
+
+function drawTile(el, item, trace) {
+  const cv = el.querySelector("canvas"), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = Math.round(W * dpr);
+  cv.height = Math.round(H * dpr);
+  const c = cv.getContext("2d");
+  c.scale(dpr, dpr);
+  const x = (ms) => ((ms + 300) / (viewCfg.sweep_s * 1000 + 300)) * W;
+  const y = (p) => H - 2 - ((Math.min(125, Math.max(20, p)) - 20) / 105) * (H - 4);
+  if (openSet.summary && openSet.summary.limit_kpa !== null) {
+    c.strokeStyle = "rgba(198,40,40,.45)";
+    c.setLineDash([3, 3]);
+    c.beginPath(); c.moveTo(0, y(openSet.summary.limit_kpa)); c.lineTo(W, y(openSet.summary.limit_kpa)); c.stroke();
+    c.setLineDash([]);
+  }
+  c.lineJoin = "round";
+  // Plugged channels first, so the real ones are on top
+  const seq = trace.y.map((_, k) => k).sort((a, b) => (item.plugged >> b & 1) - (item.plugged >> a & 1));
+  for (const k of seq) {
+    const plug = item.plugged >> k & 1;
+    c.strokeStyle = plug ? PLUG_GREY : COLORS[k % COLORS.length];
+    c.lineWidth = plug ? 1 : item.weak >> k & 1 ? 2.2 : 1.3;
+    c.beginPath();
+    trace.y[k].forEach((p, j) => (j ? c.lineTo(x(trace.x[j]), y(p)) : c.moveTo(x(trace.x[j]), y(p))));
+    c.stroke();
+  }
+}
+
+function clickTile(i, e) {
+  const item = order[i];
+  if (!selecting) {
+    showPick(item.t, true);
+    if ($("#chart").getBoundingClientRect().top < 0) $("#viewer").scrollIntoView({ behavior: "smooth" });
+    return;
+  }
+  const on = !selected.has(item.t);
+  const from = e.shiftKey && anchorTile !== null ? Math.min(anchorTile, i) : i, to = e.shiftKey && anchorTile !== null ? Math.max(anchorTile, i) : i;
+  for (let k = from; k <= to; k++) if (on) selected.add(order[k].t); else selected.delete(order[k].t);
+  anchorTile = i;
+  showSelection();
+}
+
+// Show which tile is open, and bring it into view
+function markTile(p) {
+  restyle();
+  const i = order.findIndex((x) => Math.abs(x.t - p) < 0.005), box = $("#tiles");
+  if (i < 0 || !tileH) return;
+  const top = Math.floor(i / cols) * (tileH + TILE_GAP);
+  if (top < box.scrollTop) box.scrollTop = top;
+  else if (top + tileH > box.scrollTop + box.clientHeight) box.scrollTop = top + tileH - box.clientHeight + 4;
+}
+
+// ---------------------------------------------------------------- choosing several
+function setSelecting(on) {
+  selecting = on;
+  anchorTile = null;
+  if (!on) selected.clear();
+  $("#select").textContent = on ? "Done" : "Select";
+  $("#select-bar").classList.toggle("hidden", !on);
+  showSelection();
+}
+function showSelection() {
+  const n = selected.size;
+  $("#select-count").textContent = n > MAX_PICKED ? `${n.toLocaleString()} chosen: at most ${MAX_PICKED.toLocaleString()} at a time`
+    : n ? `${n.toLocaleString()} chosen` : "Click tiles to choose them. Shift-click for a range.";
+  $("#select-keep").disabled = $("#select-zip").disabled = !n || n > MAX_PICKED;
+  $("#select-keep").classList.toggle("hidden", !!source);
+  $("#select-keep").textContent = openSet && openSet.kind === "kept" ? "Stop keeping" : "Keep";
+  if (openSet) restyle();
+}
+$("#select").onclick = () => setSelecting(!selecting);
+$("#select-all").onclick = () => { for (const i of order) selected.add(i.t); showSelection(); };
+$("#select-none").onclick = () => { selected.clear(); showSelection(); };
+
+async function keepPicks(ts, keep) {
+  if (!keep && !confirm(`Stop keeping ${ts.length === 1 ? "this pick" : `these ${ts.length} picks`}? ` +
+      "The saved CSV is deleted. If the recording it came from has been cleaned up, the pick is gone for good.")) return false;
+  const { changed } = await post("/api/history/keep", { t: ts, keep });
+  await loadKept();
+  if (openSet) restyle();
+  say(`${changed} pick${changed === 1 ? "" : "s"} ${keep ? "kept. Clean-up will never delete them." : "no longer kept."}`);
+  return true;
+}
+$("#select-keep").onclick = async () => {
+  try {
+    if (await keepPicks([...selected], openSet.kind !== "kept")) setSelecting(false);
+  } catch (e) { say(e.message); }
+};
+$("#select-zip").onclick = async () => {
+  const b = $("#select-zip");
+  b.disabled = true;
+  b.textContent = "Preparing…";
+  try {
+    const res = await fetch("/api/history/zip", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ t: [...selected], file: source }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = name ? name[1] : "picks.zip";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { say(e.message); }
+  b.textContent = "Download";
+  showSelection();
+};
+
+// ---------------------------------------------------------------- controls
+$("#tiles").addEventListener("scroll", fillTiles, { passive: true });
+new ResizeObserver(() => { if (openSet) layoutTiles(); }).observe($("#tiles"));
+$("#sku-filter").onchange = drawRuns;
+$("#tile-sort").value = sortBy;
+$("#tile-sort").onchange = () => { sortBy = $("#tile-sort").value; savePref("tileSort", sortBy); $("#tiles").scrollTop = 0; arrange(); };
+
+// Keep up with picking that is still going on, and with older files being read
+async function refreshTiles() {
+  const waiting = await loadRuns();
+  const s = runSet && runSet.summary, now = s && runs.find((r) => Math.abs(r.start - s.start) < 0.01);
+  if (now && (now.picks !== s.picks || now.counts.none !== s.counts.none)) {
+    const set = await fetchRun(s.start);
+    if (set && runSet && runSet.summary.start === set.summary.start) {
+      const shown = openSet === runSet, box = $("#tiles"), top = box.scrollTop;
+      const rows = Math.ceil(order.length / cols);
+      for (const i of runSet.items.slice(-3)) traces.delete(i.t);   // they may have been drawn half done
+      runSet = set;
+      if (shown) {
+        openSet = set;
+        arrange();
+        // Newest first: stay on the same tiles as new ones push in above, unless at the top
+        if (top > 5) box.scrollTop = top + (sortBy === "new" ? (Math.ceil(order.length / cols) - rows) * (tileH + TILE_GAP) : 0);
+      }
+      dirty = true;
+    }
+  }
+  return waiting;
+}
+(async function keepUp() {
+  let wait = 20000;
+  try { if (runs.length || openSet) wait = (await refreshTiles()) ? 4000 : 20000; else wait = 4000; } catch (e) { /* next time */ }
+  setTimeout(keepUp, wait);
+})();

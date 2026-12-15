@@ -348,27 +348,11 @@ async function pollStatus() {
       (avg ? ` · every ${avg.toFixed(2)} s` : "") + ` · trigger: ${st.picks.trigger}`;
 
     const rec = st.recording;
-    const startBtn = $("#rec-start"), stopBtn = $("#rec-stop");
-    if (rec.active) {
-      setPill("#pill-rec", `● REC ${fmtDuration(rec.elapsed_s)}`, "rec");
-      startBtn.classList.add("hidden");
-      stopBtn.classList.remove("hidden");
-      $("#rec-bar").style.width = `${Math.min(100, (100 * rec.elapsed_s) / rec.duration_s)}%`;
-      $("#rec-msg").textContent = `${rec.name}: ${rec.rows.toLocaleString()} rows, ` +
-        `${fmtDuration(rec.duration_s - rec.elapsed_s)} left`;
-    } else {
-      setPill("#pill-rec", "", "");
-      startBtn.classList.remove("hidden");
-      stopBtn.classList.add("hidden");
-      $("#rec-bar").style.width = "0";
-      const last = rec.last;
-      $("#rec-msg").textContent = last ? `Last: ${last.name} (${last.why}, ${last.rows.toLocaleString()} rows)` : "";
-    }
-
-    showSchedule(st);
+    setPill("#pill-rec", rec.file ? "● REC" : "", "rec");
+    $("#rec-msg").textContent = rec.file ? `Writing ${rec.file}: ${rec.rows.toLocaleString()} rows`
+      : rec.on ? "On: waiting for the robot to pick." : "Off: nothing is being recorded, so nothing new will appear in History.";
     drawDisk(st.disk);
     drawHealth(st.memory, st.cpu_temp_c);
-    if (rec.continuous) setPill("#pill-rec", rec.active ? `● REC ${fmtDuration(rec.elapsed_s)} + continuous` : "● REC continuous", "rec");
 
     const v = st.version;
     const source = a.error ? "error" : a.mode === "replay" ? `replay: ${a.replay_file}`
@@ -395,200 +379,12 @@ async function pollStatus() {
 }
 
 // ---------------------------------------------------------------- recording
-$("#rec-start").onclick = async () => {
+$("#continuous").onchange = async () => {
   try {
-    await post("/api/record/start", { minutes: parseFloat($("#rec-min").value) });
-    pollStatus(); loadRecordings();
-  } catch (e) { $("#rec-msg").textContent = e.message; }
-};
-$("#rec-stop").onclick = async () => {
-  try { await post("/api/record/stop"); } catch (e) { $("#rec-msg").textContent = e.message; }
-  pollStatus(); setTimeout(loadRecordings, 500);
-};
-
-function fmtSize(b) {
-  return b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} kB`;
-}
-
-let recsSignature = null;
-
-async function loadRecordings() {
-  try {
-    const list = await (await fetch("/api/recordings")).json();
-    // A file being recorded grows all the time: only its size cell needs to change. Anything
-    // more would make the Pi send the whole list of previews again every few seconds.
-    for (const f of list) {
-      const cell = f.active && document.getElementById(`size:${f.name}`);
-      if (cell) cell.textContent = fmtSize(f.size);
-    }
-    const sig = JSON.stringify(list.map((f) => [f.name, f.active ? 0 : f.size, f.active, f.keep]));
-    if (sig === recsSignature) return;
-    recsSignature = sig;
-    const tb = $("#recs tbody");
-    tb.innerHTML = "";
-    $("#rec-count").textContent = `${list.length} file${list.length === 1 ? "" : "s"}`;
-    if (!list.length) {
-      tb.innerHTML = `<tr><td colspan="5" class="muted">No recordings yet</td></tr>`;
-      return;
-    }
-    for (const f of list) {
-      const tr = document.createElement("tr");
-      const name = document.createElement("td");
-      const a = document.createElement("a");
-      a.href = `/recordings/${encodeURIComponent(f.name)}`;
-      a.textContent = f.name;
-      name.appendChild(a);
-      if (f.active) name.append(" (recording…)");
-      if (f.keep) name.append(" · kept");
-      const prev = document.createElement("td");
-      prev.className = "thumb";
-      if (!f.active) {
-        const img = document.createElement("img");
-        img.loading = "lazy";
-        img.alt = "";
-        img.src = `/thumb/${encodeURIComponent(f.name)}?v=${Math.round(f.mtime)}`;
-        img.onerror = () => img.remove();
-        const link = document.createElement("a");
-        link.href = a.href;
-        link.appendChild(img);
-        prev.appendChild(link);
-      }
-      const size = document.createElement("td"); size.className = "num"; size.textContent = fmtSize(f.size); size.id = `size:${f.name}`;
-      const when = document.createElement("td"); when.textContent = new Date(f.mtime * 1000).toLocaleString();
-      const act = document.createElement("td");
-      if (f.start) {
-        const look = document.createElement("a");
-        look.className = "look"; look.target = "_blank"; look.textContent = "Open in History";
-        look.href = `/history?t=${stampParam(f.start + 1)}`;
-        act.appendChild(look);
-      }
-      if (!f.active) {
-        const del = document.createElement("button");
-        del.className = "link"; del.type = "button"; del.textContent = "Delete";
-        del.onclick = async () => {
-          if (!confirm(`Delete ${f.name}? This can't be undone.`)) return;
-          try { await post("/api/recordings/delete", { name: f.name }); } catch (e) { alert(e.message); }
-          recsSignature = null;
-          loadRecordings();
-        };
-        act.appendChild(del);
-      }
-      tr.append(name, prev, size, when, act);
-      tb.appendChild(tr);
-    }
-  } catch (e) { /* status pill already shows connectivity */ }
-}
-
-// ---------------------------------------------------------------- timetable
-const DAYS = ["M", "T", "W", "T", "F", "S", "S"];
-const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-let schedule = [];
-
-function renderSchedule() {
-  const tb = $("#sched tbody");
-  tb.innerHTML = "";
-  if (!schedule.length) {
-    tb.innerHTML = `<tr><td colspan="6" class="muted">No slots. Press "Add slot".</td></tr>`;
-    return;
-  }
-  schedule.forEach((r, i) => {
-    const tr = document.createElement("tr");
-    tr.innerHTML = `<td><input type="checkbox" data-k="enabled"></td>
-      <td><span class="days"></span></td>
-      <td><input type="time" data-k="start"></td>
-      <td><input type="number" min="0.1" max="240" step="0.5" data-k="minutes"></td>
-      <td><input type="checkbox" data-k="only_picking"></td>
-      <td><button type="button" class="link" title="Remove this slot">Remove</button></td>`;
-    const en = tr.querySelector('[data-k="enabled"]');
-    en.checked = r.enabled;
-    en.onchange = () => { r.enabled = en.checked; };
-    const st = tr.querySelector('[data-k="start"]');
-    st.value = r.start;
-    st.onchange = () => { r.start = st.value; };
-    const mi = tr.querySelector('[data-k="minutes"]');
-    mi.value = r.minutes;
-    mi.onchange = () => { r.minutes = mi.value; };
-    const op = tr.querySelector('[data-k="only_picking"]');
-    op.checked = r.only_picking;
-    op.onchange = () => { r.only_picking = op.checked; };
-    const days = tr.querySelector(".days");
-    DAYS.forEach((label, d) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = label;
-      b.title = DAY_NAMES[d];
-      b.classList.toggle("on", r.days.includes(d));
-      b.onclick = () => {
-        r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d].sort();
-        b.classList.toggle("on", r.days.includes(d));
-      };
-      days.appendChild(b);
-    });
-    tr.querySelector(".link").onclick = () => { schedule.splice(i, 1); renderSchedule(); };
-    tb.appendChild(tr);
-  });
-}
-
-$("#sched-add").onclick = () => {
-  schedule.push({ enabled: true, days: [0, 1, 2, 3, 4], start: "08:00", minutes: 5, only_picking: true });
-  renderSchedule();
-};
-
-$("#sched-save").onclick = async () => {
-  const msg = $("#sched-msg");
-  try {
-    await post("/api/settings", { schedule, pick_wait_min: $("#pick-wait").value });
-    msg.textContent = "Saved.";
+    await post("/api/settings", { continuous: $("#continuous").checked });
     pollStatus();
-  } catch (e) { msg.textContent = `Not saved: ${e.message}`; }
+  } catch (e) { $("#rec-msg").textContent = `Not saved: ${e.message}`; }
 };
-
-async function saveContinuous() {
-  try {
-    await post("/api/settings", {
-      continuous: $("#continuous").checked,
-      continuous_split_min: $("#cont-split").value,
-      continuous_idle_min: $("#cont-idle").value,
-    });
-    $("#cont-msg").textContent = "";
-    pollStatus();
-  } catch (e) {
-    $("#cont-msg").textContent = `Not saved: ${e.message}`;
-  }
-}
-$("#continuous").onchange = saveContinuous;
-$("#cont-split").onchange = saveContinuous;
-$("#cont-idle").onchange = saveContinuous;
-
-function fmtClock(ts) {
-  return new Date(ts * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
-}
-
-function showSchedule(st) {
-  const sc = st.schedule, co = st.recording.continuous;
-  $("#cont-msg").textContent = co ? `Writing ${co.name}: ${co.rows.toLocaleString()} rows so far`
-    : st.recording.continuous_on ? "On: waiting for the robot to pick." : "";
-  const next = $("#next-msg");
-  if (sc.waiting) {
-    next.innerHTML = `<b>Waiting for picks</b> for the ${sc.waiting.label} (until ${fmtClock(sc.waiting.until)})`;
-  } else if (sc.next) {
-    const n = sc.next;
-    next.innerHTML = `Next: <b></b>`;
-    next.querySelector("b").textContent = `${n.text}, ${+n.minutes} min` + (n.only_picking ? ", once picking starts" : "");
-  } else {
-    next.textContent = "Nothing scheduled.";
-  }
-  const ul = $("#sched-log");
-  ul.innerHTML = "";
-  if (!sc.log.length) ul.innerHTML = `<li class="muted">Nothing yet</li>`;
-  for (const e of sc.log) {
-    const li = document.createElement("li");
-    const t = document.createElement("time");
-    t.textContent = fmtClock(e.at);
-    li.append(t, e.text);
-    ul.appendChild(li);
-  }
-}
 
 // ---------------------------------------------------------------- settings
 async function loadReplayFiles(selected) {
@@ -617,13 +413,7 @@ async function loadSettings() {
   for (const el of form.querySelectorAll("[name]")) {
     if (s[el.name] !== undefined) el.value = String(s[el.name]);
   }
-  if (!$("#rec-min").value) $("#rec-min").value = s.record_minutes;
-  schedule = JSON.parse(JSON.stringify(s.schedule));
-  renderSchedule();
   $("#continuous").checked = s.continuous;
-  $("#cont-split").value = s.continuous_split_min;
-  $("#cont-idle").value = s.continuous_idle_min;
-  $("#pick-wait").value = s.pick_wait_min;
 
   const tb = $("#chan-table tbody");
   tb.innerHTML = "";
@@ -814,8 +604,8 @@ function updateStarted(res) {
 
 $("#update-btn").onclick = async () => {
   const msg = $("#update-msg");
-  const busy = lastStatus && (lastStatus.recording.active || lastStatus.recording.continuous);
-  if (busy && !confirm("A recording is running. Updating will stop it (the file is kept) and restart PMTemp. Carry on?")) return;
+  const busy = lastStatus && lastStatus.recording.file;
+  if (busy && !confirm("The robot is being recorded. Updating restarts PMTemp, so a minute or so of picks will be missed. Carry on?")) return;
   const btn = $("#update-btn");
   btn.disabled = true;
   msg.textContent = "Checking GitHub for a newer version…";
@@ -850,8 +640,6 @@ applyView();
 applyDelay();
 connect();
 pollStatus();
-loadRecordings();
 setInterval(pollStatus, 1500);
-setInterval(loadRecordings, 10000);
 setInterval(updateLegend, 150);
 requestAnimationFrame(draw);

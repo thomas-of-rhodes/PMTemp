@@ -62,42 +62,14 @@
 
   <div class="grid2">
     <section class="card">
-      <h2>Record</h2>
-      <div class="row">
-        <label>Length <input id="rec-min" type="number" min="0.1" max="240" step="0.5"> min</label>
-        <button id="rec-start" type="button">Start recording</button>
-        <button id="rec-stop" class="danger hidden" type="button">Stop</button>
-      </div>
-      <div class="progress"><div id="rec-bar"></div></div>
-      <p id="rec-msg" class="muted"></p>
-
+      <h2>Recording</h2>
       <label class="check">
         <input type="checkbox" id="continuous">
-        <span>Record all the time while picking</span>
+        <span>Record while picking</span>
       </label>
-      <p class="muted small cont-opts">
-        New file every <input id="cont-split" type="number" min="1" max="240" step="1"> min while picking;
-        stop after <input id="cont-idle" type="number" min="1" max="240" step="1"> min with no picks.
-      </p>
-      <p id="cont-msg" class="muted small"></p>
-
-      <h3>Timetable</h3>
-      <p id="next-msg" class="next"></p>
-      <div class="table-wrap">
-        <table id="sched">
-          <thead><tr><th>On</th><th>Days</th><th>Start</th><th>Minutes</th><th>Only while picking</th><th></th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <div class="row sched-actions">
-        <button id="sched-add" class="ghost" type="button">+ Add slot</button>
-        <button id="sched-save" type="button">Save timetable</button>
-        <span id="sched-msg" class="muted small"></span>
-      </div>
-      <p class="muted small">"Only while picking" waits up to <input id="pick-wait" type="number" min="1" max="600" step="5"> min
-        for the robot to start picking, then records. If no picks come, the slot is skipped.</p>
-      <h3>Recent activity</h3>
-      <ul id="sched-log" class="log"></ul>
+      <p id="rec-msg" class="muted"></p>
+      <p class="muted small">Every pick is recorded by itself, in one CSV per hour. Recording pauses when the robot stops
+        picking. To look through past picks, use <a class="plain" href="/history" target="_blank">History</a>.</p>
     </section>
 
     <section class="card">
@@ -135,19 +107,6 @@
   </div>
 
   <section class="card">
-    <div class="card-head">
-      <h2>Recordings</h2>
-      <span id="rec-count" class="muted"></span>
-    </div>
-    <div class="table-wrap">
-      <table id="recs">
-        <thead><tr><th>File</th><th>Preview</th><th class="num">Size</th><th>Saved</th><th></th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="card">
     <details id="settings">
       <summary><h2>Settings</h2></summary>
       <form id="settings-form" autocomplete="off">
@@ -180,7 +139,8 @@
           <label>Echoes kept <input name="echoes" type="number" min="0" max="30" step="1"></label>
           <label>Vref (V) <input name="vref" type="number" step="0.001"></label>
           <label>Sensor supply (V) <input name="vs" type="number" step="0.001"></label>
-          <label>Default recording (min) <input name="record_minutes" type="number" step="0.5" min="0.1"></label>
+          <label>Weak channel: below % of the run's best vacuum <input name="weak_pct" type="number" min="10" max="100" step="1"></label>
+          <label>Pause recording after no picks for (min) <input name="continuous_idle_min" type="number" min="1" max="240" step="1"></label>
           <label>Keep recordings (days) <input name="retention_days" type="number" min="1" step="1"></label>
           <label>Min free space (MB) <input name="min_free_mb" type="number" min="0" step="50"></label>
           <label>Solenoid source

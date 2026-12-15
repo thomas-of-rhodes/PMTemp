@@ -16,7 +16,7 @@ NUM_CHANNELS = 10  # ADS1263 AIN0-AIN9
 ADC_MODES = ("auto", "hardware", "simulate", "replay")
 FILE_RE = re.compile(r"^[\w .()\-]+\.csv$")
 SOLENOID_SOURCES = ("auto", "ros1", "none")
-SCHEMA = 2  # bump when saved settings need migrating
+SCHEMA = 3  # bump when saved settings need migrating
 NAME_RE = re.compile(r"^[A-Za-z0-9_\-]{1,32}$")
 
 
@@ -38,6 +38,19 @@ def data_dir():
 
 def recordings_dir():
     path = os.path.join(data_dir(), "recordings")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def picks_dir():
+    """Kept picks: one CSV each, never cleaned up."""
+    path = os.path.join(data_dir(), "picks")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def temp_dir():
+    path = os.path.join(data_dir(), "temp")
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -73,15 +86,9 @@ DEFAULTS = {
     "sweep_s": 2.5,            # heart-monitor sweep length
     "history_pct": 15,         # % of the heart-monitor width used for live history
     "echoes": 10,              # faded previous sweeps kept on screen
-    "record_minutes": 5,
-    # Weekly timetable. days: 0 = Monday ... 6 = Sunday.
-    "schedule": [
-        {"enabled": True, "days": [0], "start": "08:00", "minutes": 5, "only_picking": True},
-    ],
-    "pick_wait_min": 60,       # how long an "only while picking" slot waits for picks
-    "continuous": True,        # record all the time while picking
-    "continuous_split_min": 10,  # new file every N minutes while picking continues
-    "continuous_idle_min": 10,   # close the file after N minutes without a pick
+    "continuous": True,        # record while the robot is picking
+    "continuous_idle_min": 10,  # stop after N minutes without a pick
+    "weak_pct": 80,            # a channel is weak below this % of the run's best vacuum
     "retention_days": 30,
     "min_free_mb": 500,
 }
@@ -95,35 +102,6 @@ def _num(value, name, lo, hi, integer=False):
     if not lo <= number <= hi:
         raise ValueError(f"{name} must be between {lo} and {hi}")
     return number
-
-
-TIME_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
-
-
-def _schedule(rules):
-    if not isinstance(rules, list) or len(rules) > 20:
-        raise ValueError("Schedule must be a list of up to 20 slots")
-    clean = []
-    for n, r in enumerate(rules, 1):
-        if not isinstance(r, dict):
-            raise ValueError(f"Schedule slot {n} is malformed")
-        try:
-            days = sorted({int(d) for d in r.get("days", [])})
-        except (TypeError, ValueError):
-            raise ValueError(f"Schedule slot {n}: bad days")
-        if not days or any(d < 0 or d > 6 for d in days):
-            raise ValueError(f"Schedule slot {n}: pick at least one day")
-        start = str(r.get("start", "")).strip()
-        if not TIME_RE.match(start):
-            raise ValueError(f"Schedule slot {n}: start time must be HH:MM")
-        clean.append({
-            "enabled": bool(r.get("enabled")),
-            "days": days,
-            "start": start,
-            "minutes": _num(r.get("minutes"), f"Schedule slot {n} length", 0.1, 240),
-            "only_picking": bool(r.get("only_picking")),
-        })
-    return clean
 
 
 def validate(s):
@@ -187,11 +165,8 @@ def validate(s):
     out["sweep_s"] = _num(s["sweep_s"], "Sweep time", 0.5, 20)
     out["history_pct"] = _num(s["history_pct"], "History width", 5, 50)
     out["echoes"] = _num(s["echoes"], "Echoes", 0, 30, integer=True)
-    out["record_minutes"] = _num(s["record_minutes"], "Recording length", 0.1, 240)
-    out["schedule"] = _schedule(s.get("schedule"))
-    out["pick_wait_min"] = _num(s["pick_wait_min"], "Wait for picks", 1, 600, integer=True)
     out["continuous"] = bool(s.get("continuous"))
-    out["continuous_split_min"] = _num(s["continuous_split_min"], "Continuous file length", 1, 240, integer=True)
+    out["weak_pct"] = _num(s["weak_pct"], "Weak limit", 10, 100)
     out["continuous_idle_min"] = _num(s["continuous_idle_min"], "Idle time before stopping", 1, 240, integer=True)
     out["retention_days"] = _num(s["retention_days"], "Keep recordings for", 1, 3650, integer=True)
     out["min_free_mb"] = _num(s["min_free_mb"], "Minimum free space", 0, 100000, integer=True)
@@ -212,6 +187,10 @@ class Settings:
                 if saved.get("schema", 1) < 2:
                     # Before schema 2, "none"/"ros2" were the only choices, never deliberate.
                     merged["solenoid_source"] = "auto"
+                if saved.get("schema", 1) < 3:
+                    # Before schema 3 this was off unless asked for, and recordings could be started
+                    # by hand or by a timetable. Now it's the only way anything is recorded.
+                    merged["continuous"] = True
                 self.values = validate(merged)
             except (OSError, ValueError, KeyError) as e:
                 print(f"[settings] ignoring bad {self.path}: {e}")

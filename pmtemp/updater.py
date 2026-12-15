@@ -118,7 +118,7 @@ class Updater:
     def _restart(self, why):
         """Stop recordings cleanly, then exit; systemd (Restart=always) starts the new code."""
         print(f"[updater] {why}; restarting")
-        self.engine.recorder.stop_all("software update")
+        self.engine.recorder.shutdown("software update")
 
         def bye():
             time.sleep(1.5)  # let the web reply go out first

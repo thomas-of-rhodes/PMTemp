@@ -159,10 +159,11 @@ class SimADC:
         if 0.8 <= phase < 0.95:
             return 82.0
         if 0.95 <= phase < 2.1:
-            roll = random.Random(cycle * 31 + ain).random()
+            dice = random.Random(cycle * 31 + ain)
+            roll = dice.random()
             chance = self.SEAL_CHANCE[ain % len(self.SEAL_CHANCE)]
             if roll < chance:
-                return 30.5 + ain * 0.3
+                return 30.5 + ain * 0.3 + 4 * dice.random()  # never quite the same twice
             if roll < chance + (1 - chance) / 2:
                 return 48.0 + 6 * math.sin(t * 9 + ain)  # partial seal, wobbling
             return 76.0

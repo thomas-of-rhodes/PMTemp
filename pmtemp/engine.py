@@ -9,7 +9,6 @@ from . import sysinfo
 from .history import History
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
-from .scheduler import Scheduler
 from .solenoids import Solenoids
 from .updater import Updater
 from .settings import DEFAULT_NAME, ROOT, Settings
@@ -48,7 +47,6 @@ class Engine:
         self.recorder = Recorder(self)
         self.history = History(self)
         self.sampler = Sampler(self)
-        self.scheduler = Scheduler(self)
         self.updater = Updater(self)
         self.solenoids = Solenoids(self)
         self.started = time.time()
@@ -56,9 +54,9 @@ class Engine:
         self.version = read_version()
 
     def start(self):
+        self._configure_recorder(self.settings.get())
         self.solenoids.start()
         self.sampler.start()
-        self.scheduler.start()
         self.history.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
 
@@ -71,8 +69,12 @@ class Engine:
                 print(f"[housekeeping] {e}")
             time.sleep(3600)
 
+    def _configure_recorder(self, cfg):
+        self.recorder.configure(cfg["continuous"], cfg["continuous_idle_min"])
+
     def update_settings(self, patch):
         old, new = self.settings.update(patch)
+        self._configure_recorder(new)
         if any(old[k] != new[k] for k in RESTART_KEYS):
             self.recorder.stop_all("settings changed")
             self.sampler.reconfigure()
@@ -116,9 +118,8 @@ class Engine:
             "solenoid_source": cfg["solenoid_source"],
             "solenoids": self.solenoids.info(),
             "picks": {"count": s.trigger.count, "trigger": s.trigger.source},
-            "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa")},
+            "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa", "weak_pct")},
             "recording": self.recorder.status(),
-            "schedule": self.scheduler.status(),
             "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6),
                      "used_mb": round(disk.used / 1e6), "recordings_mb": round(rec_bytes / 1e6, 1),
                      "recordings_files": rec_files},
