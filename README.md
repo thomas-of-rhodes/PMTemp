@@ -100,6 +100,17 @@ A **plugged** channel (an ejector with no cups on it) reads the same on every pi
 
 Labels are worked out when you look, so changing the limit relabels old picks too. Kept picks hold on to the label they had.
 
+## Line up at ambient
+
+A tick box on the live page, next to *Delay*, for sensors that read a little high or low. At ambient they all feel the same air, so each trace is shifted
+up or down by a constant to meet the middle one (the median). **Display only:** recordings, History and the weak-channel labels use the measured values.
+
+- It uses the newest half second of steady ambient with the solenoids off. The shifts are shown beside the readings, and don't change until it's unticked and ticked again, so a drifting sensor still shows.
+- If a channel is more than 15 kPa from the middle, nothing is shifted and the page says which one: that's a fault, not sensor variation.
+- It makes the channels agree with each other, not with the true air pressure. It can't fix a sensor whose scale is wrong.
+- It's remembered by each browser. If the calibration in Settings changes, it's worked out again.
+- *Offset kPa* in Settings is different: that one does change what is recorded.
+
 ## Placement photos (Advanced mode)
 
 Being tried out on PP6. **Off by default.** With *Advanced mode* (in Settings) off, the camera is never contacted and nothing about

@@ -127,6 +127,93 @@ $("#delay-s").onchange = () => {
   applyDelay();
 };
 
+// ---------------------------------------------------------------- line up at ambient
+// All the sensors feel the same air at ambient, so any gap between them there is sensor error.
+// Each trace is shifted to meet the middle one. Display only, like the delay. The shifts stay
+// as they were when it was ticked, so a sensor that drifts can still be seen to.
+const LINE_S = 0.5;                   // ambient must be steady for this long...
+const LINE_STEADY_KPA = 1.2;          // ...on every channel, to within this
+const LINE_AMBIENT = [95, 118];       // where the middle channel reads at ambient (106 on PP6)
+const LINE_MAX_KPA = 15;              // a bigger gap isn't sensor variation
+let lineOn = pref("lineOn", "0") === "1";
+let line = null;                      // {names, cal, t, shifts} once lined up
+let lineBad = "";                     // why it couldn't be
+let lineTried = 0;                    // data up to here has been looked through
+let calibration = "";                 // from Settings: if it changes, the shifts are out of date
+try { line = JSON.parse(pref("line", "null")); } catch (e) { /* start again */ }
+
+const middle = (v) => { const s = [...v].sort((a, b) => a - b), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
+const signed = (v) => (v < 0 ? "−" : "+") + Math.abs(v).toFixed(1);
+const lineFits = () => !!line && Array.isArray(line.shifts) && line.names === channels.join() && (!calibration || line.cal === calibration);
+const lined = () => lineOn && lineFits();
+traceShift = (c) => (lined() ? line.shifts[c] : 0);
+
+// Each channel's level over the newest steady ambient in rows, or null
+function findAmbient(from) {
+  const n = channels.length;
+  for (let end = rows.length - 1; end >= 0 && rows[end][0] > from; end--) {
+    const lo = Array(n).fill(Infinity), hi = Array(n).fill(-Infinity);
+    for (let i = end; i >= 0; i--) {
+      const r = rows[i];
+      if (r[n + 1] === 1 || r[n + 2] === 1) break;      // vacuum or blow-off is on
+      let steady = true;
+      for (let c = 0; c < n; c++) {
+        lo[c] = Math.min(lo[c], r[1 + c]);
+        hi[c] = Math.max(hi[c], r[1 + c]);
+        if (!(hi[c] - lo[c] <= LINE_STEADY_KPA)) steady = false;
+      }
+      if (!steady) break;
+      if (rows[end][0] - r[0] < LINE_S) continue;
+      const levels = channels.map((_, c) => middle(rows.slice(i, end + 1).map((x) => x[1 + c])));
+      const m = middle(levels);
+      if (m >= LINE_AMBIENT[0] && m <= LINE_AMBIENT[1]) return { t: rows[end][0], levels };
+      break;
+    }
+  }
+  return null;
+}
+
+function tryLine() {
+  if (!lineOn || lineFits() || lineBad || !calibration || !rows.length || latestT - lineTried < 0.25) return;
+  if (channels.length < 2) { lineBad = "there's only one channel"; showLine(); return; }
+  const found = findAmbient(lineTried);
+  lineTried = latestT;
+  if (!found) return;
+  const m = middle(found.levels), shifts = found.levels.map((v) => m - v);
+  const worst = shifts.reduce((a, s, c) => (Math.abs(s) > Math.abs(shifts[a]) ? c : a), 0);
+  if (Math.abs(shifts[worst]) > LINE_MAX_KPA) {
+    lineBad = `${channels[worst]} reads ${Math.abs(shifts[worst]).toFixed(1)} kPa ${shifts[worst] < 0 ? "above" : "below"} the middle of the channels, ` +
+      "which is too much to be sensor variation. Check that sensor";
+  } else {
+    line = { names: channels.join(), cal: calibration, t: found.t, shifts: shifts.map((s) => Math.round(s * 100) / 100) };
+    savePref("line", JSON.stringify(line));
+  }
+  showLine();
+}
+
+function showLine() {
+  $("#line-on").checked = lineOn;
+  $(".line-ctl").classList.toggle("on", lined());
+  channels.forEach((_, c) => {
+    const el = document.getElementById(`ls${c}`);
+    if (el) el.textContent = lined() ? signed(line.shifts[c]) : "";
+  });
+  $("#line-note").classList.toggle("hidden", !lined());
+  const msg = $("#line-msg");
+  msg.classList.toggle("hidden", !lineOn);
+  msg.classList.toggle("danger-text", !!lineBad);
+  msg.textContent = lined() ? `Lined up at the ambient of ${fmtStamp(line.t)}. The small figures are what was added to each reading. Recordings stay as measured.`
+    : lineBad ? `Not lined up: ${lineBad}.` : "Not lined up yet: waiting for half a second of steady ambient.";
+}
+$("#line-on").onchange = () => {
+  lineOn = $("#line-on").checked;
+  savePref("lineOn", lineOn ? "1" : "0");
+  line = null; lineBad = ""; lineTried = 0;      // ticking it always measures afresh
+  savePref("line", "null");
+  tryLine();
+  showLine();
+};
+
 function drawWaiting(g) {
   if (rows.length) return;
   ctx.textAlign = "center";
@@ -180,7 +267,7 @@ function drawHeart(g) {
     const x = Math.min(xEnd, xOf(r[0]));
     for (let c = 0; c < channels.length; c++) {
       const col = COLORS[c % COLORS.length];
-      const y = yOf(g.laneOf[c], r[1 + c]);
+      const y = yOf(g.laneOf[c], r[1 + c] + traceShift(c));
       ctx.save();
       ctx.shadowColor = col;
       ctx.shadowBlur = 14;
@@ -268,7 +355,7 @@ function buildLegend() {
     const d = document.createElement("div");
     d.className = "item";
     d.innerHTML = `<span class="sw" style="background:${COLORS[i % COLORS.length]}"></span>
-      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">kPa</span>`;
+      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">kPa</span><span class="shift" id="ls${i}"></span>`;
     d.querySelector(".name").textContent = name;
     el.appendChild(d);
   });
@@ -278,14 +365,17 @@ function buildLegend() {
     d.innerHTML = `<span class="dot" id="${id}" data-color="${color}"></span>${label}`;
     el.appendChild(d);
   }
+  lineBad = ""; lineTried = 0;
+  showLine();
 }
 
 function updateLegend() {
   if (!rows.length) return;
+  tryLine();
   const r = rows[rows.length - 1];
   channels.forEach((_, i) => {
     const el = document.getElementById(`lv${i}`);
-    if (el) el.textContent = r[1 + i].toFixed(1);
+    if (el) el.textContent = (r[1 + i] + traceShift(i)).toFixed(1);
   });
   for (const [id, v] of [["lvac", r[channels.length + 1]], ["lej", r[channels.length + 2]]]) {
     const el = document.getElementById(id);
@@ -425,6 +515,8 @@ async function loadSettings() {
   $("#continuous").checked = s.continuous;
   $("#advanced").checked = s.advanced;
   fillCamera(s);
+  const cal = JSON.stringify(s.channels.filter((c) => c.enabled).map((c) => [c.ain, c.slope, c.intercept, c.offset_kpa]));
+  if (cal !== calibration) { calibration = cal; lineBad = ""; lineTried = latestT; showLine(); }
 
   const tb = $("#chan-table tbody");
   tb.innerHTML = "";

@@ -46,18 +46,25 @@
           <input id="delay-on" type="checkbox"> Delay
           <input id="delay-s" type="number" min="0" max="60" step="0.1" value="3"> s
         </label>
+        <label class="line-ctl" title="Shift each trace up or down so that they all meet at ambient. Display only: recordings are not affected. Untick and tick again to redo it.">
+          <input id="line-on" type="checkbox"> Line up at ambient
+        </label>
         <button id="pause" class="ghost" type="button">Pause</button>
         <a class="button" href="/history" target="_blank" title="Look at past picks in a new tab. This page carries on live.">Look back</a>
       </div>
     </div>
     <div class="chart-wrap">
       <canvas id="chart"></canvas>
-      <div id="clock" class="clock" title="Pi time of the newest point on the chart">
-        <span id="clock-mode" class="clock-mode live">LIVE</span>
-        <span id="clock-time" class="clock-time">--:--:--</span>
+      <div class="chart-notes">
+        <div id="clock" class="clock" title="Pi time of the newest point on the chart">
+          <span id="clock-mode" class="clock-mode live">LIVE</span>
+          <span id="clock-time" class="clock-time">--:--:--</span>
+        </div>
+        <div id="line-note" class="line-note hidden">traces aligned at ambient</div>
       </div>
     </div>
     <div id="legend" class="legend"></div>
+    <p id="line-msg" class="muted small hidden"></p>
   </section>
 
   <div class="grid2">

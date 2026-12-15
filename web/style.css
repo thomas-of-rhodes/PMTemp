@@ -170,10 +170,19 @@ details[open] summary::before { content: "▾ "; }
 /* Delay control + timestamp overlay (for lining up with CCTV) */
 .delay-ctl input[type="number"] { width: 4.5em; }
 .delay-ctl.on { color: var(--warn); }
+.line-ctl.on { color: var(--accent); }
+.legend .shift { color: var(--accent); font-size: 12px; font-variant-numeric: tabular-nums; }
 .chart-wrap.delayed { outline: 2px solid var(--warn); outline-offset: 2px; border-radius: 4px; }
-.clock {
+.chart-notes {
   /* over the plot, bottom right, just above the vac/blow lanes */
-  position: absolute; right: 20px; bottom: 60px; z-index: 2;
+  position: absolute; right: 20px; bottom: 60px; z-index: 2; pointer-events: none;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+}
+.line-note {
+  padding: 2px 8px; border-radius: 5px; font-size: 11px; color: var(--muted);
+  background: rgba(11, 15, 20, 0.7); border: 1px solid var(--line);
+}
+.clock {
   display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
   padding: 4px 8px; border-radius: 5px;
   background: rgba(11, 15, 20, 0.88); border: 1px solid var(--line);

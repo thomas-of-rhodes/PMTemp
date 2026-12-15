@@ -106,6 +106,7 @@ function drawGrid(g) {
   ctx.restore();
 }
 
+let traceShift = () => 0;      // kPa added to a channel when it is drawn: the live page's "Line up at ambient"
 let traceColor = (c) => COLORS[c % COLORS.length];  // the History page greys out plugged channels
 
 // Draw each channel of pts (array of rows) using xFn(t) -> px.
@@ -116,7 +117,7 @@ function drawTraces(g, pts, xFn, alpha, width, xMin, xMax) {
   ctx.lineWidth = width;
   ctx.lineJoin = "round";
   for (let c = 0; c < channels.length; c++) {
-    const L = g.laneOf[c];
+    const L = g.laneOf[c], shift = traceShift(c);
     ctx.save();
     ctx.beginPath();
     ctx.rect(xMin, L.top - 2, xMax - xMin, L.h + 4);
@@ -124,7 +125,7 @@ function drawTraces(g, pts, xFn, alpha, width, xMin, xMax) {
     ctx.strokeStyle = traceColor(c);
     ctx.beginPath();
     for (let i = 0; i < pts.length; i++) {
-      const x = xFn(pts[i][0]), y = yOf(L, pts[i][1 + c]);
+      const x = xFn(pts[i][0]), y = yOf(L, pts[i][1 + c] + shift);
       if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     }
     ctx.stroke();
