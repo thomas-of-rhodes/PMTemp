@@ -9,6 +9,7 @@ from . import sysinfo
 from .history import History
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
+from .sku import SkuSource
 from .solenoids import Solenoids
 from .updater import Updater
 from .settings import DEFAULT_NAME, ROOT, Settings
@@ -49,6 +50,7 @@ class Engine:
         self.sampler = Sampler(self)
         self.updater = Updater(self)
         self.solenoids = Solenoids(self)
+        self.sku = SkuSource(self)
         self.started = time.time()
         self._usage = (0, 0, 0)    # when, bytes, files in the recordings folder
         self.version = read_version()
@@ -57,6 +59,7 @@ class Engine:
         self._configure_recorder(self.settings.get())
         self.solenoids.start()
         self.sampler.start()
+        self.sku.start()
         self.history.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
 
@@ -117,6 +120,7 @@ class Engine:
             },
             "solenoid_source": cfg["solenoid_source"],
             "solenoids": self.solenoids.info(),
+            "sku": self.sku.info(),
             "picks": {"count": s.trigger.count, "trigger": s.trigger.source},
             "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa", "weak_pct")},
             "recording": self.recorder.status(),

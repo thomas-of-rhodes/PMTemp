@@ -83,7 +83,7 @@ class Solenoids:
         return self.vac, self.eject
 
     def info(self):
-        return {"status": self.status, "connected": self.connected, "sku": self.sku,
+        return {"status": self.status, "connected": self.connected,
                 "last_msg_age_s": (time.time() - self.last_msg) if self.last_msg else None}
 
     # -- loop --

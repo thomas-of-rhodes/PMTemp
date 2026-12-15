@@ -363,7 +363,7 @@ async function pollStatus() {
       ["Channels", a.channels.join(", ") || "none enabled"],
       ["Sample rate", `${a.rate_actual} Hz actual, ${a.rate_target} Hz set` + (a.overruns ? `, ${a.overruns} overruns` : "")],
       ["Solenoids", a.simulated ? "from the simulator / replay file" : st.solenoids.status],
-      ["SKU", st.solenoids.sku || "unknown (not heard from ROS1 yet)"],
+      ["SKU", skuText(st.sku)],
       ["Up for", fmtDuration(st.uptime_s)],
     ];
     $("#sys").innerHTML = "";
@@ -376,6 +376,14 @@ async function pollStatus() {
   } catch (e) {
     setPill("#pill-source", "Pi unreachable", "bad");
   }
+}
+
+function skuText(s) {
+  if (s.sku === "unknown" && !s.error) return "none set on the robot PC";
+  const name = s.sku;
+  if (!s.error) return name ? `${name} (from ${s.source})` : "unknown (not heard yet)";
+  const last = name && s.heard_age_s !== null ? `${name}, last heard ${fmtDuration(s.heard_age_s)} ago. ` : "unknown. ";
+  return `${last}Robot PC: ${s.error}`;
 }
 
 // ---------------------------------------------------------------- recording

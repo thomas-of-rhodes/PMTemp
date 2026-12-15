@@ -81,6 +81,7 @@ DEFAULTS = {
     "channels": _default_channels(),
     "solenoid_source": "auto",   # auto = use ROS1 if it's there, else pressure only
     "ros1_master": "http://2.2.2.2:11311",
+    "sku_url": "http://2.2.2.2:8765/api/selectors",  # asked for the SKU if there's no ROS1. "" = don't
     "schema": SCHEMA,
     "trigger_kpa": 10.0,       # pick detected when any channel drops this far below ambient
     "sweep_s": 2.5,            # heart-monitor sweep length
@@ -160,6 +161,10 @@ def validate(s):
     if not re.match(r"^http://[\w.\-]+:\d+/?$", uri):
         raise ValueError("ROS1 master must look like http://2.2.2.2:11311")
     out["ros1_master"] = uri
+    url = str(s.get("sku_url") or "").strip()
+    if url and not re.match(r"^https?://[\w.\-]+(:\d+)?(/\S*)?$", url):
+        raise ValueError("SKU address must look like http://2.2.2.2:8765/api/selectors")
+    out["sku_url"] = url
     out["schema"] = SCHEMA
     out["trigger_kpa"] = _num(s["trigger_kpa"], "Trigger drop", 1, 100)
     out["sweep_s"] = _num(s["sweep_s"], "Sweep time", 0.5, 20)

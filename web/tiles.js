@@ -55,7 +55,7 @@ async function loadRuns() {
   const skus = [...new Set(runs.map((r) => r.sku).filter(Boolean))].sort();
   const sel = $("#sku-filter"), was = sel.value;
   sel.innerHTML = `<option value="">All SKUs</option>`;
-  for (const s of skus) sel.add(new Option(s, s));
+  for (const s of skus) sel.add(new Option(skuName(s), s));
   sel.value = skus.includes(was) ? was : "";
   $("#sku-wrap").classList.toggle("hidden", skus.length < 2);
   drawRuns();
@@ -73,7 +73,7 @@ async function loadKept() {
 
 const clock = (t) => fmtStamp(t).slice(11, 16);
 const dayName = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-const skuName = (s) => (s ? s.replace(/_/g, " ") : "Unknown SKU");
+const skuName = (s) => (s && s !== "unknown" ? s.replace(/_/g, " ") : "Unknown SKU");
 
 function drawRuns() {
   const box = $("#runs");

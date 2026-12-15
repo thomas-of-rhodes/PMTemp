@@ -74,6 +74,13 @@ or slower, or drag the chart to move through a pick by hand. The address bar alw
   and download those (a zip with one CSV per pick).
 - *Open a CSV from somewhere else* shows a file from another robot or from `logger2.py` on its own.
 
+### Where the SKU comes from
+
+From ROS1 if the robot has it (PP7). Otherwise the Pi asks the robot PC every 5 seconds, at `http://2.2.2.2:8765/api/selectors`
+(*SKU address* in Settings), and uses `current` → `sku`. If the robot PC stops answering, the last SKU stands, and the System
+panel says so. If it answers that no SKU is set, picks are recorded as `unknown`. The simulator doesn't ask, unless the address is on
+the same PC.
+
 ### Labels
 
 Labels are only what was measured: nothing is inferred about why.
@@ -164,4 +171,5 @@ The defaults (`0.002421`, `-0.00842`) come from the old `config.yaml`.
 4. "Get Latest Software" button (GitHub through the robot PC, with zip upload as a fallback) ✔
 5. Recording all the time while picking, and the History page ✔
 6. Runs, pick tiles, weak and plugged labels, kept picks ✔
-7. Solenoid states from ROS1 (PP7) and ROS2 (PP18)
+7. SKU from the robot PC on robots without ROS1 ✔
+8. Solenoid states from ROS1 (PP7) and ROS2 (PP18)

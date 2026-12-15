@@ -163,10 +163,6 @@ class Recorder:
         if index:
             self._save(index)
 
-    def _sku(self):
-        sol = getattr(self.engine, "solenoids", None)
-        return sol.sku if sol is not None else None
-
     # -- per sample (sampler thread) --
     def on_sample(self, sample):
         t, picked = sample[0], sample[4]
@@ -212,7 +208,7 @@ class Recorder:
             self.file = HourFile(t, channels, robot_tag(self.engine.settings.get()["pikpak_name"]),
                                  self.engine.sampler.simulated, self.engine.history.fresh)
             print(f"[recorder] writing {self.file.name}")
-        started = self.file.write(sample, self._sku())
+        started = self.file.write(sample, self.engine.sku.value)
         key = None if started is None else (self.file.index, started)
         self._measured(self.meter.feed(t, sample[1], sample[2], key))
 
