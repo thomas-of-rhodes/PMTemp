@@ -1,11 +1,12 @@
-"""Web server: the dashboard page, a JSON API and a live Server-Sent Events stream.
+"""Web server: the dashboard and History pages, a JSON API and a live Server-Sent Events stream.
 Standard library only (http.server)."""
+import gzip
 import json
 import os
 import queue
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from .recorder import safe_path
 from .settings import FILE_RE, ROOT, replay_dir
@@ -41,6 +42,31 @@ def make_handler(engine):
         def _json(self, obj, code=200):
             self._send(code, json.dumps(obj).encode(), "application/json")
 
+        def _json_zip(self, obj):
+            """For big answers: the VPN is slow and rows of numbers shrink a lot."""
+            body = json.dumps(obj, separators=(",", ":")).encode()
+            if "gzip" in (self.headers.get("Accept-Encoding") or ""):
+                return self._send(200, gzip.compress(body, 3), "application/json",
+                                  {"Content-Encoding": "gzip"})
+            self._send(200, body, "application/json")
+
+        def _history(self, what):
+            q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+            source = q.get("file") or None
+            if source and not FILE_RE.match(source):
+                raise ValueError("Bad file name")
+            h = engine.history
+            if what == "range":
+                return self._json(h.range(source))
+            if what == "pick":
+                return self._json({"t": h.find_pick(float(q["t"]), q.get("dir") == "next", source)})
+            a, b = float(q["from"]), float(q["to"])
+            if what == "day":
+                return self._json_zip(h.overview(a, b, source))
+            if what == "window":
+                return self._json_zip(h.window(a, b, source))
+            self._error(404, "Not found")
+
         def _error(self, code, message):
             self._json({"error": message}, code)
 
@@ -64,6 +90,10 @@ def make_handler(engine):
             try:
                 if path in ("/", "/index.html"):
                     self._file(os.path.join(WEB_DIR, "index.html"))
+                elif path == "/history":
+                    self._file(os.path.join(WEB_DIR, "history.html"))
+                elif path.startswith("/api/history/"):
+                    self._history(path[len("/api/history/"):])
                 elif path.startswith("/static/"):
                     name = path[len("/static/"):]
                     if name in os.listdir(WEB_DIR):
@@ -94,6 +124,8 @@ def make_handler(engine):
                     self._stream()
                 else:
                     self._error(404, "Not found")
+            except KeyError as e:
+                self._error(400, f"Missing {e}")
             except ValueError as e:
                 self._error(400, str(e))
             except FileNotFoundError:
@@ -143,6 +175,9 @@ def make_handler(engine):
                     self._json({"ok": True})
                 elif path == "/api/recordings/delete":
                     engine.recorder.delete(body.get("name"))
+                    self._json({"ok": True})
+                elif path == "/api/recordings/keep":
+                    engine.recorder.set_keep(body.get("name"), bool(body.get("keep")))
                     self._json({"ok": True})
                 else:
                     self._error(404, "Not found")

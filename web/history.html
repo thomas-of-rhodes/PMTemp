@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en" class="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>History · PMTemp</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="history-tag">HISTORY</span>
+    <span id="pikpak" class="pikpak">…</span>
+  </div>
+  <div class="pills">
+    <span id="pill-sim" class="pill warn hidden">SIMULATED</span>
+    <span id="pill-sku" class="pill"></span>
+    <a class="button" href="/">Go to live</a>
+  </div>
+</header>
+
+<main>
+  <div id="banner" class="banner hidden"></div>
+
+  <section class="card">
+    <div class="hist-bar">
+      <form id="ago-form">
+        <label>Go back <input id="ago" type="number" min="0" step="any" value="15"> min</label>
+        <button type="submit">Go</button>
+      </form>
+      <form id="at-form">
+        <label>or to <input id="at-date" type="date" required></label>
+        <input id="at-time" type="time" step="1" required aria-label="Time">
+        <button type="submit">Go</button>
+      </form>
+      <button id="latest" class="ghost" type="button">Latest pick</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Past pressure <span id="pick-info" class="muted small"></span></h2>
+      <div class="controls">
+        <div class="seg" id="view-seg">
+          <button type="button" data-view="heart">Heart monitor</button>
+          <button type="button" data-view="strip">Strip chart</button>
+        </div>
+        <div class="seg" id="layout-seg">
+          <button type="button" data-layout="overlay">Overlaid</button>
+          <button type="button" data-layout="stacked">Stacked</button>
+        </div>
+        <label id="win-wrap">Window
+          <select id="win">
+            <option value="5">5 s</option>
+            <option value="10" selected>10 s</option>
+            <option value="30">30 s</option>
+            <option value="60">60 s</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="chart"></canvas>
+      <div id="gap" class="gap-note hidden"><b></b><span></span></div>
+      <div class="clock">
+        <span class="clock-mode">HISTORY</span>
+        <span id="clock-time" class="clock-time">--:--:--</span>
+      </div>
+    </div>
+    <div id="legend" class="legend"></div>
+    <div class="transport">
+      <button id="prev" type="button" title="Left arrow key">◀ Previous pick</button>
+      <button id="play" type="button" title="Space bar">Play</button>
+      <button id="next" type="button" title="Right arrow key">Next pick ▶</button>
+      <label>Speed
+        <select id="speed">
+          <option value="4">4×</option>
+          <option value="1" selected>1×</option>
+          <option value="0.5">½×</option>
+          <option value="0.25">¼×</option>
+          <option value="0.1">1/10×</option>
+        </select>
+      </label>
+      <span class="muted small">Drag the chart to move through a pick</span>
+      <span class="spacer"></span>
+      <button id="keep" class="ghost hidden" type="button" title="Stop clean-up from ever deleting this recording">Keep</button>
+      <a id="download" class="button hidden" href="#">Download CSV</a>
+      <button id="copy" class="ghost" type="button">Copy link</button>
+    </div>
+    <p id="msg" class="muted small"></p>
+  </section>
+
+  <section class="card">
+    <div class="timeline">
+      <div class="tl-head"><span>30 minutes around this moment, one line per pick</span></div>
+      <canvas id="tl-near"></canvas>
+    </div>
+    <div class="timeline">
+      <div class="tl-head"><span id="tl-day-label">Whole day</span><span id="tl-day-info"></span></div>
+      <canvas id="tl-day"></canvas>
+    </div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary><h2>Open a CSV from somewhere else</h2></summary>
+      <p class="muted small">For files from another robot, or from the old logger2.py. It opens on its own and isn't mixed into this robot's history.</p>
+      <div class="row">
+        <input id="upload" type="file" accept=".csv">
+        <label>or one opened before <select id="others"><option value="">(choose)</option></select></label>
+        <span id="upload-msg" class="muted small"></span>
+      </div>
+    </details>
+  </section>
+</main>
+
+<script src="/static/common.js"></script>
+<script src="/static/history.js"></script>
+</body>
+</html>

@@ -7,7 +7,8 @@ The Pi reads up to 10 pressure sensors through a Waveshare High-Precision AD HAT
 web page you open over OpenVPN. The page has:
 
 - a **live pressure chart** with all enabled channels, plus solenoid lanes when solenoid data is available
-- **Start/Stop recording** to CSV, in the same layout as the old `logger2.py` episodes
+- **recording to CSV**, all the time while the robot is picking (on by default), plus Start/Stop and a timetable
+- a **History page** (*Look back*) for going back to any past pick, without downloading anything
 - a **recordings list** where you can download or delete files. Files older than 30 days are deleted
   automatically, and the oldest go early if the SD card runs low.
 - **settings**: channel names and calibration, sample rate, retention, and so on
@@ -55,6 +56,39 @@ If GitHub can't be reached, use the fallback under the button: download the ZIP 
 
 The Pi's clock is synced from the robot PC's time server with `set-time-source.sh`, run once with sudo.
 
+## History
+
+**Look back** on the live page opens History in its own tab. It's always in light mode, so it can't be mistaken for live
+data, and live carries on as normal for everyone.
+
+- Go back a number of minutes, go to a date and time, click a timeline, or step with **Previous / Next pick** (arrow keys).
+- **Play** (space bar) at full speed or slower, or drag the chart to move through a pick by hand.
+- The address bar always links to the pick on show, so it can be sent to someone else.
+- **Keep** stops clean-up from ever deleting that recording.
+- *Open a CSV from somewhere else* shows a file from another robot or from `logger2.py` on its own.
+
+The recording CSVs are the only store, however old. History joins them into one timeline. Grey parts marked "not picking"
+have no recording: files start 5 s before the first pick and stop after 10 minutes without one. If the live page says
+*Record all the time while picking* is off, as on a Pi set up before this was the default, tick it once.
+
+## Recording files
+
+`PP18_continuous_2026-12-15_14-02-10__<SKU>.csv`: robot, kind, start time, SKU. The robot comes from *PikPak name* in
+Settings. If nobody has set that, it's taken from the Pi's hostname (`pp018-pmt` gives `PP18`). Simulated data has `SIM`
+in the name.
+
+After the pressures and solenoids come these columns:
+
+| Column | What |
+|---|---|
+| `sku`, `pikpak` | On the first row only |
+| `pick` | 1, 2, 3... on every row from one pick's start to the next. Blank before the first pick |
+| `pick_id` | On the first row of each pick, e.g. `PP18-20261215-140210-350` |
+| `pick_label` | Empty for now, for labelling picks later |
+
+Continuous files change over as a pick starts, so no pick is split between two files. Beside a CSV there can be an `.svg`
+(thumbnail), an `.idx` (pick times, rebuilt if missing) and a `.keep` (marked Keep).
+
 ## Run locally (simulator and CSV replay)
 
 **Double-click `Simulator.bat`.** It starts PMTemp on this PC and opens http://localhost:8765. Close the
@@ -66,6 +100,8 @@ Without the HAT, PMTemp can feed the page from two sources:
 - **Replay a CSV**: plays a recorded episode, from the old `logger2.py` or from PMTemp, in real time on a loop, as if
   it were live. In **Settings**, use *Add a CSV to replay* to upload a file, pick it under *Replay file*, set
   *ADC source* to *Replay a CSV*, and save. Replay files live in `data/replay/`.
+
+The replay settings only show when the page is opened on the same PC (`localhost`). Nothing is recorded during a replay.
 
 Either way, a banner makes clear that the data isn't live.
 
@@ -97,4 +133,6 @@ The defaults (`0.002421`, `-0.00842`) come from the old `config.yaml`.
 2. Heart-monitor view and CSV replay ✔
 3. Recording scheduler on the web page ✔
 4. "Get Latest Software" button (GitHub through the robot PC, with zip upload as a fallback) ✔
-5. Solenoid states from ROS1 (PP7) and ROS2 (PP18)
+5. Recording all the time while picking, and the History page ✔
+6. Labelling picks, then flagging bad ones automatically
+7. Solenoid states from ROS1 (PP7) and ROS2 (PP18)

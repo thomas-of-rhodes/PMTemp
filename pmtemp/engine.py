@@ -6,12 +6,13 @@ import threading
 import time
 
 from . import sysinfo
+from .history import History
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
 from .scheduler import Scheduler
 from .solenoids import Solenoids
 from .updater import Updater
-from .settings import ROOT, Settings
+from .settings import DEFAULT_NAME, ROOT, Settings
 
 # Settings that need the ADC re-opened (and any recording stopped) when changed.
 RESTART_KEYS = ("channels", "sample_rate_hz", "adc_mode", "adc_rate_sps", "vref", "vs",
@@ -45,6 +46,7 @@ class Engine:
     def __init__(self):
         self.settings = Settings()
         self.recorder = Recorder(self)
+        self.history = History(self)
         self.sampler = Sampler(self)
         self.scheduler = Scheduler(self)
         self.updater = Updater(self)
@@ -56,6 +58,7 @@ class Engine:
         self.solenoids.start()
         self.sampler.start()
         self.scheduler.start()
+        self.history.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
 
     def _housekeeping(self):
@@ -88,6 +91,7 @@ class Engine:
                 rec_files += entry.name.endswith(".csv")
         return {
             "pikpak": cfg["pikpak_name"],
+            "unnamed": cfg["pikpak_name"] == DEFAULT_NAME,
             "retention_days": cfg["retention_days"],
             "version": dict(self.version, git=self.updater.is_git()),
             "uptime_s": time.time() - self.started,

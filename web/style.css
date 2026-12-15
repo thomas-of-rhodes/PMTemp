@@ -56,7 +56,7 @@ main { max-width: 1400px; margin: 0 auto; padding: 14px 16px 40px; display: grid
 .card h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
 .card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .card-head h2 { margin: 0; }
-.controls { display: flex; gap: 10px; align-items: center; color: var(--muted); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: var(--muted); }
 
 .grid2 { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 14px; align-items: start; }
 @media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
@@ -103,6 +103,11 @@ button {
 }
 button:hover { filter: brightness(1.1); }
 button:disabled { opacity: .5; cursor: default; }
+a.button {
+  background: var(--accent); color: #04130c; border-radius: 6px;
+  padding: 7px 14px; font-weight: 600; text-decoration: none; white-space: nowrap;
+}
+a.button:hover { filter: brightness(1.1); }
 button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
 button.danger { background: var(--danger); color: #fff; }
 button.link { background: none; color: var(--muted); padding: 2px 6px; font-weight: 400; }
@@ -123,6 +128,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 #recs a { color: var(--text); text-decoration: none; }
 #recs td.thumb { padding: 3px 8px; width: 100%; min-width: 240px; }
 #recs td.thumb img { display: block; width: 100%; max-width: 600px; height: 30px; border-radius: 3px; border: 1px solid var(--grid); }
+#recs a.look { color: var(--accent); margin-right: 6px; }
 #recs a:hover { color: var(--accent); text-decoration: underline; }
 #chan-table input[type=text] { width: 140px; }
 #chan-table input[type=number] { width: 100px; text-align: right; }
@@ -209,3 +215,47 @@ details[open] summary::before { content: "▾ "; }
 .clock-mode { font-size: 10px; font-weight: 700; letter-spacing: .5px; }
 .clock-mode.live { color: var(--accent); }
 .clock-mode.delayed { color: var(--warn); }
+
+/* ------------------------------------------------ History page: always light, so it
+   can't be mistaken for live data */
+:root.light {
+  --bg: #eef1f5;
+  --panel: #ffffff;
+  --panel-2: #eef2f6;
+  --line: #cfd7e0;
+  --text: #17202a;
+  --muted: #5a6776;
+  --accent: #0b7a53;
+  --warn: #9a5b00;
+  --danger: #c62828;
+  --grid: #e3e8ee;
+  --grid-label: #6b7887;
+  --vac: #12936a;
+  --eject: #d9730d;
+  color-scheme: light;
+}
+.light button, .light a.button { color: #fff; }
+.light button.ghost, .light .seg button.on { color: var(--text); }
+.light .seg button { color: var(--muted); }
+.light .top { border-bottom: 3px solid var(--accent); }
+.history-tag { font-weight: 700; letter-spacing: 1px; color: #fff; background: var(--accent); padding: 2px 10px; border-radius: 5px; }
+.light .clock { background: rgba(255, 255, 255, 0.92); }
+.light .clock-time { font-size: 18px; }
+.light .clock-mode { color: var(--accent); }
+.hist-bar { display: flex; flex-wrap: wrap; gap: 10px 22px; align-items: center; }
+.hist-bar form { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
+.hist-bar label { white-space: nowrap; }
+.hist-bar input[type=number] { width: 64px; }
+.transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.transport .spacer { flex: 1; }
+.light .chart-wrap { touch-action: pan-y; }
+.light #chart { cursor: ew-resize; touch-action: pan-y; }
+.gap-note {
+  position: absolute; inset: 0; display: flex; flex-direction: column; gap: 4px;
+  align-items: center; justify-content: center; text-align: center;
+  color: var(--muted); pointer-events: none;
+}
+.gap-note b { font-size: 18px; color: var(--text); }
+.timeline + .timeline { margin-top: 10px; }
+.timeline canvas { width: 100%; height: 44px; display: block; cursor: pointer; }
+.timeline .tl-head { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 2px; }

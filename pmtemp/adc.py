@@ -11,6 +11,8 @@ import os
 import random
 import time
 
+from .csvformat import channel_columns
+
 # ADS1263 MODE2 data-rate codes (samples per second -> code)
 RATE_CODES = {
     2.5: 0, 5: 1, 10: 2, 16.6: 3, 20: 4, 50: 5, 60: 6, 100: 7, 400: 8,
@@ -200,10 +202,7 @@ class ReplayADC:
             reader = csv.reader(f)
             header = next(reader)
             rows = [r for r in reader if r and len(r) == len(header)]
-        pcols = [i for i, h in enumerate(header) if h.strip().lower().startswith("pressure")]
-        if not pcols:  # PMTemp files use custom channel names: take the columns between
-            pcols = [i for i, h in enumerate(header)  # reading_number and the solenoids/sku
-                     if i >= 3 and not h.startswith("solenoid") and h != "sku"]
+        pcols = channel_columns(header)
         if not pcols or len(rows) < 2:
             raise ValueError(f"{os.path.basename(path)} has no pressure data")
         vi = header.index("solenoid_vacuum") if "solenoid_vacuum" in header else None

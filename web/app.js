@@ -1,10 +1,6 @@
 "use strict";
 
-const $ = (sel) => document.querySelector(sel);
-const COLORS = ["#4fc3f7", "#ff8a65", "#81c784", "#ba68c8", "#ffd54f",
-                "#4db6ac", "#f06292", "#a1887f", "#90a4ae", "#dce775"];
-const Y_MIN = 0, Y_MAX = 160, KEEP_S = 65;
-
+const KEEP_S = 65;          // seconds of live data kept for the chart
 let channels = [];        // channel names currently streamed
 let rows = [];            // [t, p1..pn, vac, eject], oldest first
 let latestT = 0;
@@ -25,13 +21,6 @@ let view = pref("view", "heart");
 let layout = pref("layout", "overlay");
 let settingsLoaded = false;
 let lastStatus = null;
-
-function pref(key, fallback) {
-  try { return localStorage.getItem("pmtemp." + key) || fallback; } catch (e) { return fallback; }
-}
-function savePref(key, value) {
-  try { localStorage.setItem("pmtemp." + key, value); } catch (e) { /* private window */ }
-}
 
 // first index with rows[i][0] >= t
 function idx(t) {
@@ -113,13 +102,6 @@ function release() {
 }
 
 // ---------------------------------------------------------------- timestamp overlay
-const pad = (n, w = 2) => String(n).padStart(w, "0");
-function fmtStamp(t) {
-  const d = new Date(t * 1000);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ` +
-    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
-
 function updateClock() {
   $("#clock-time").textContent = rows.length ? fmtStamp(latestT) : "--:--:--";
   const mode = $("#clock-mode");
@@ -144,128 +126,6 @@ $("#delay-s").onchange = () => {
   delayS = Math.min(60, Math.max(0, isFinite(v) ? v : 0));
   applyDelay();
 };
-
-// ---------------------------------------------------------------- drawing helpers
-const canvas = $("#chart");
-const ctx = canvas.getContext("2d");
-const css = getComputedStyle(document.documentElement);
-const cssVar = (n) => css.getPropertyValue(n).trim();
-
-function geometry() {
-  const dpr = window.devicePixelRatio || 1;
-  const W = canvas.clientWidth, H = canvas.clientHeight;
-  if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-    canvas.width = Math.round(W * dpr);
-    canvas.height = Math.round(H * dpr);
-  }
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const padL = 40, padR = 12, padT = 8, padB = 18, solH = 26, gap = 8;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB - solH - gap;
-  const n = Math.max(1, channels.length);
-  let lanes;
-  if (layout === "stacked" && channels.length > 1) {
-    const lg = 6, h = (plotH - lg * (n - 1)) / n;
-    lanes = channels.map((_, c) => ({ top: padT + c * (h + lg), h, chs: [c] }));
-  } else {
-    lanes = [{ top: padT, h: plotH, chs: channels.map((_, c) => c) }];
-  }
-  const laneOf = [];
-  lanes.forEach((L) => L.chs.forEach((c) => { laneOf[c] = L; }));
-  return { W, H, padL, padR, padT, padB, plotW, plotH, solTop: padT + plotH + gap, solH, lanes, laneOf };
-}
-
-const yOf = (L, p) => L.top + L.h * (1 - (Math.min(Y_MAX + 5, Math.max(Y_MIN - 5, p)) - Y_MIN) / (Y_MAX - Y_MIN));
-
-function drawGrid(g) {
-  ctx.font = "11px system-ui, sans-serif";
-  ctx.textAlign = "right";
-  ctx.textBaseline = "middle";
-  ctx.lineWidth = 1;
-  for (const L of g.lanes) {
-    const step = L.h < 90 ? 50 : 20;
-    for (let p = Y_MIN; p <= Y_MAX; p += step) {
-      const y = Math.round(yOf(L, p)) + 0.5;
-      ctx.strokeStyle = cssVar("--grid");
-      ctx.beginPath(); ctx.moveTo(g.padL, y); ctx.lineTo(g.padL + g.plotW, y); ctx.stroke();
-      ctx.fillStyle = cssVar("--grid-label");
-      ctx.fillText(String(p), g.padL - 6, y);
-    }
-    if (g.lanes.length > 1) {
-      const c = L.chs[0];
-      ctx.textAlign = "left";
-      ctx.fillStyle = COLORS[c % COLORS.length];
-      ctx.fillText(channels[c], g.padL + 6, L.top + 8);
-      ctx.textAlign = "right";
-    }
-  }
-  ctx.save();
-  ctx.translate(10, g.padT + g.plotH / 2);
-  ctx.rotate(-Math.PI / 2);
-  ctx.textAlign = "center";
-  ctx.fillStyle = cssVar("--grid-label");
-  ctx.fillText("kPa", 0, 0);
-  ctx.restore();
-}
-
-// Draw each channel of pts (array of rows) using xFn(t) -> px.
-function drawTraces(g, pts, xFn, alpha, width, xMin, xMax) {
-  if (!pts.length) return;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.lineWidth = width;
-  ctx.lineJoin = "round";
-  for (let c = 0; c < channels.length; c++) {
-    const L = g.laneOf[c];
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(xMin, L.top - 2, xMax - xMin, L.h + 4);
-    ctx.clip();
-    ctx.strokeStyle = COLORS[c % COLORS.length];
-    ctx.beginPath();
-    for (let i = 0; i < pts.length; i++) {
-      const x = xFn(pts[i][0]), y = yOf(L, pts[i][1 + c]);
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
-}
-
-function drawSolenoids(g, pts, xFn, xMin, xMax) {
-  const lane = (g.solH - 4) / 2;
-  const lanes = [
-    { idx: channels.length + 1, color: cssVar("--vac"), label: "vac", top: g.solTop },
-    { idx: channels.length + 2, color: cssVar("--eject"), label: "blow", top: g.solTop + lane + 4 },
-  ];
-  ctx.font = "11px system-ui, sans-serif";
-  ctx.textAlign = "right";
-  ctx.textBaseline = "middle";
-  for (const L of lanes) {
-    ctx.fillStyle = cssVar("--panel-2");
-    ctx.fillRect(g.padL, L.top, g.plotW, lane);
-    ctx.fillStyle = cssVar("--grid-label");
-    ctx.fillText(L.label, g.padL - 6, L.top + lane / 2);
-    ctx.fillStyle = L.color;
-    let start = null;
-    const flush = (tEnd) => {
-      const x0 = Math.max(xMin, xFn(start)), x1 = Math.min(xMax, xFn(tEnd));
-      if (x1 > x0) ctx.fillRect(x0, L.top, x1 - x0, lane);
-    };
-    for (const r of pts) {
-      const on = r[L.idx] === 1;
-      if (on && start === null) start = r[0];
-      if (!on && start !== null) { flush(r[0]); start = null; }
-    }
-    if (start !== null && pts.length) flush(pts[pts.length - 1][0]);
-  }
-  if (rows.length && rows[rows.length - 1][channels.length + 1] === null) {
-    ctx.textAlign = "center";
-    ctx.fillStyle = cssVar("--grid-label");
-    ctx.fillText("no solenoid data yet: picks detected from the pressure drop", g.padL + g.plotW / 2, g.solTop + g.solH / 2);
-  }
-}
 
 function drawWaiting(g) {
   if (rows.length) return;
@@ -477,6 +337,9 @@ async function pollStatus() {
     } else if (a.simulated) {
       banner.className = "banner warn";
       banner.textContent = "Simulated data. The AD HAT isn't being read, so these traces are not real.";
+    } else if (st.unnamed) {
+      banner.className = "banner warn";
+      banner.textContent = "This PikPak has no name yet, so its CSV files can't be told apart from other robots'. Set PikPak name in Settings, e.g. PP18.";
     } else banner.className = "banner hidden";
 
     const gaps = picks.slice(-6).map((t, i, arr) => (i ? t - arr[i - 1] : null)).filter((x) => x);
@@ -532,16 +395,6 @@ async function pollStatus() {
 }
 
 // ---------------------------------------------------------------- recording
-async function post(url, body) {
-  const res = await fetch(url, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body || {}),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.statusText);
-  return data;
-}
-
 $("#rec-start").onclick = async () => {
   try {
     await post("/api/record/start", { minutes: parseFloat($("#rec-min").value) });
@@ -562,7 +415,7 @@ let recsSignature = null;
 async function loadRecordings() {
   try {
     const list = await (await fetch("/api/recordings")).json();
-    const sig = JSON.stringify(list.map((f) => [f.name, f.size, f.active]));
+    const sig = JSON.stringify(list.map((f) => [f.name, f.size, f.active, f.keep]));
     if (sig === recsSignature) return;  // unchanged: don't reload the previews
     recsSignature = sig;
     const tb = $("#recs tbody");
@@ -580,6 +433,7 @@ async function loadRecordings() {
       a.textContent = f.name;
       name.appendChild(a);
       if (f.active) name.append(" (recording…)");
+      if (f.keep) name.append(" · kept");
       const prev = document.createElement("td");
       prev.className = "thumb";
       if (!f.active) {
@@ -596,6 +450,12 @@ async function loadRecordings() {
       const size = document.createElement("td"); size.className = "num"; size.textContent = fmtSize(f.size);
       const when = document.createElement("td"); when.textContent = new Date(f.mtime * 1000).toLocaleString();
       const act = document.createElement("td");
+      if (f.start) {
+        const look = document.createElement("a");
+        look.className = "look"; look.target = "_blank"; look.textContent = "Open in History";
+        look.href = `/history?t=${stampParam(f.start + 1)}`;
+        act.appendChild(look);
+      }
       if (!f.active) {
         const del = document.createElement("button");
         del.className = "link"; del.type = "button"; del.textContent = "Delete";
@@ -744,6 +604,9 @@ async function loadSettings() {
   try { s = await (await fetch("/api/settings")).json(); } catch (e) { return; }
   settingsLoaded = true;
   await loadReplayFiles(s.replay_file);
+  // Feeding a CSV in as if it were the sensor is for development. To look at one, use History.
+  const dev = ["localhost", "127.0.0.1"].includes(location.hostname) || s.adc_mode === "replay";
+  document.querySelectorAll(".dev-only").forEach((el) => el.classList.toggle("hidden", !dev));
   const form = $("#settings-form");
   for (const el of form.querySelectorAll("[name]")) {
     if (s[el.name] !== undefined) el.value = String(s[el.name]);

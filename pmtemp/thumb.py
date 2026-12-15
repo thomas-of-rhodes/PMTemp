@@ -7,6 +7,8 @@ along the bottom shows when the vacuum solenoid was on (if the file has it).
 import csv
 import os
 
+from .csvformat import channel_columns
+
 W, H = 600, 36
 BUCKETS = 300
 Y_MIN, Y_MAX = 0.0, 160.0
@@ -32,8 +34,7 @@ def make_thumb(csv_path):
         rows = [r for r in reader if header and len(r) == len(header)]
     if not header or len(rows) < 2:
         return None
-    skip = [i for i, h in enumerate(header) if h.startswith("solenoid") or h == "sku"]
-    pcols = [i for i in range(3, len(header)) if i not in skip]
+    pcols = channel_columns(header)
     vac = header.index("solenoid_vacuum") if "solenoid_vacuum" in header else None
     try:
         t = [float(r[0]) for r in rows]

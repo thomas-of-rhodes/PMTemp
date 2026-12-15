@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import re
+import socket
 import threading
 
 from .adc import RATE_CODES
@@ -19,8 +20,24 @@ SCHEMA = 2  # bump when saved settings need migrating
 NAME_RE = re.compile(r"^[A-Za-z0-9_\-]{1,32}$")
 
 
+DEFAULT_NAME = "PikPak"    # means nobody has named this robot yet
+ROBOT_RE = re.compile(r"(?:^|[^a-z])(?:pikpak|pp)[ _\-]*0*(\d+)(?!\d)", re.I)
+
+
+def robot_code(text):
+    """"pp018-pmt", "PikPak 18" or "PP18" -> "PP18". None if there's no robot number."""
+    m = ROBOT_RE.search(text or "")
+    return f"PP{m.group(1)}" if m else None
+
+
 def data_dir():
     path = os.environ.get("PMTEMP_DATA") or os.path.join(ROOT, "data")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def recordings_dir():
+    path = os.path.join(data_dir(), "recordings")
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -40,7 +57,7 @@ def _default_channels():
 
 
 DEFAULTS = {
-    "pikpak_name": "PikPak",
+    "pikpak_name": DEFAULT_NAME,
     "http_port": 80,
     "sample_rate_hz": 100,
     "adc_mode": "auto",        # auto = real HAT if /dev/spidev0.0 exists, else simulator
@@ -62,7 +79,7 @@ DEFAULTS = {
         {"enabled": True, "days": [0], "start": "08:00", "minutes": 5, "only_picking": True},
     ],
     "pick_wait_min": 60,       # how long an "only while picking" slot waits for picks
-    "continuous": False,       # record all the time while picking
+    "continuous": True,        # record all the time while picking
     "continuous_split_min": 10,  # new file every N minutes while picking continues
     "continuous_idle_min": 10,   # close the file after N minutes without a pick
     "retention_days": 30,
@@ -198,6 +215,8 @@ class Settings:
                 self.values = validate(merged)
             except (OSError, ValueError, KeyError) as e:
                 print(f"[settings] ignoring bad {self.path}: {e}")
+        if self.values["pikpak_name"] == DEFAULT_NAME:
+            self.values["pikpak_name"] = robot_code(socket.gethostname()) or DEFAULT_NAME
         self._save()
 
     def get(self):
