@@ -173,6 +173,10 @@ function arrange() {
     if (s.picks > 5 && mins > 0.2) words.push(`${((s.picks - 1) / mins).toFixed(1)} a minute`);
     if (s.best_kpa !== null) words.push(`best vacuum ${s.best_kpa} kPa`, `weak above ${s.limit_kpa} kPa`);
     if (s.plugged_channels.length) words.push(`plugged: ${s.plugged_channels.join(", ")}`);
+    for (const [kind, text] of [["noncritical", "non-critical, not counted"], ["ignore", "ignored"]]) {
+      const names = s.channels.filter((_, i) => s.kinds[i] === kind);
+      if (names.length) words.push(`${text}: ${names.join(", ")}`);
+    }
     $("#tiles-info").textContent = words.join(" · ");
   } else $("#tiles-info").textContent = "Each has a CSV of its own, which clean-up never deletes.";
   $("#run-zip").classList.toggle("hidden", !s);
