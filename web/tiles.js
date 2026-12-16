@@ -2,14 +2,13 @@
 // History page: the list of runs, and the open run (or the kept picks) as a wall of tiles.
 // Works with history.js, which draws the pick that is opened.
 
-const LABELS = [   // by number of weak channels; 3 stands for 3 or more
-  { color: "#1a9c5b", text: "All strong", badge: "✓" },
-  { color: "#d9ac00", text: "1 weak", badge: "1" },
-  { color: "#e8710a", text: "2 weak", badge: "2" },
-  { color: "#c62828", text: "3+ weak", badge: "3" },
-];
-const PLUGGED = { color: "#8895a3", text: "All plugged", badge: "P" };
-const UNMEASURED = { color: "#b9c2cc", text: "Not measured", badge: "?" };
+// A pick's colour follows from the rules on the Labelling page; the words say what was measured.
+const COLOURS = {
+  g: { color: "#1a9c5b", text: "Green" }, a: { color: "#e39a00", text: "Amber" }, r: { color: "#c62828", text: "Red" },
+  p: { color: "#8895a3", text: "All plugged" }, n: { color: "#b9c2cc", text: "Not measured" },
+};
+const WEAK_WORDS = ["All strong", "1 weak", "2 weak", "3+ weak"];   // 3 stands for 3 or more
+const NONCRITICAL = "#7f93ad";
 const PLUG_GREY = "#b4bdc7";
 const TILE_MIN_W = 132, TILE_GAP = 8, MAX_PICKED = 1000;
 
@@ -25,12 +24,20 @@ const traces = new Map();       // pick start -> {x, y}, or "wait"
 
 const bits = (m) => { let n = 0; for (; m; m >>= 1) n += m & 1; return n; };
 const measured = (item) => item.pct.length > 0 && item.pct[0] >= 0;
-function labelKey(item) {
-  if (!measured(item)) return "none";
-  if (item.plugged === (1 << item.channels.length) - 1) return "plugged";
-  return String(Math.min(3, bits(item.weak)));
+const weakKey = (item) => ("np".includes(item.colour) ? "" : String(Math.min(3, bits(item.weak))));
+// What was measured, in words: "2 weak"
+function wordsOf(item) {
+  if ("np".includes(item.colour)) return COLOURS[item.colour].text;
+  const n = bits(item.weak);
+  return n ? `${n} weak` : "All strong";
 }
-const labelOf = (key) => key === "none" ? UNMEASURED : key === "plugged" ? PLUGGED : LABELS[Math.min(3, +key)];
+const badgeOf = (item) => (item.colour === "n" ? "?" : item.colour === "p" ? "P" : bits(item.weak) || "✓");
+// A non-critical circuit, in the run on show: weak there doesn't count against a pick
+function isSpare(name) {
+  const s = runSet && runSet.summary, c = s ? s.channels.indexOf(name) : -1;
+  return c >= 0 && s.kinds[c] !== "critical";
+}
+const matches = (item, key) => key === "all" || item.colour === key || weakKey(item) === key;
 // The worst channel that counts, as % of the run's best vacuum
 function weakest(item) {
   if (!measured(item)) return 1000;
@@ -87,12 +94,12 @@ function drawRuns() {
     b.querySelector("b").textContent = title;
     b.querySelector("span").textContent = line;
     const total = Object.values(counts).reduce((s, n) => s + n, 0) || 1;
-    for (const k of ["0", "1", "2", "3", "plugged", "none"]) {
-      const n = k === "3" ? Object.entries(counts).reduce((s, [c, m]) => s + (+c >= 3 ? m : 0), 0) : counts[k] || 0;
+    for (const k of "garpn") {
+      const n = counts[k] || 0;
       if (!n) continue;
       const bar = document.createElement("i");
       bar.style.width = `${(100 * n) / total}%`;
-      bar.style.background = labelOf(k).color;
+      bar.style.background = COLOURS[k].color;
       b.querySelector(".mix").appendChild(bar);
     }
     b.onclick = click;
@@ -100,7 +107,7 @@ function drawRuns() {
   };
   if (keptSet && keptSet.items.length) {
     const counts = {};
-    for (const i of keptSet.items) counts[labelKey(i)] = (counts[labelKey(i)] || 0) + 1;
+    for (const i of keptSet.items) counts[i.colour] = (counts[i.colour] || 0) + 1;
     card(openSet === keptSet, "★ Kept picks", `${keptSet.items.length} saved for good`, counts, () => openTiles(keptSet));
   }
   const sku = $("#sku-filter").value;
@@ -109,7 +116,7 @@ function drawRuns() {
     const on = openSet && openSet.kind === "run" && Math.abs(openSet.summary.start - r.start) < 0.01;
     card(on, (r.simulated ? "SIM · " : "") + skuName(r.sku),
       `${dayName(r.start)}, ${clock(r.start)}–${clock(r.end)} · ${r.picks.toLocaleString()} pick${r.picks === 1 ? "" : "s"}`,
-      r.counts, () => openRun(r.start).catch((e) => say(e.message)));
+      r.colours, () => openRun(r.start).catch((e) => say(e.message)));
   }
   if (!box.children.length) box.innerHTML = `<p class="muted small">No runs yet. They appear as the robot picks.</p>`;
   box.scrollTop = top;
@@ -120,7 +127,7 @@ async function fetchRun(t) {
   if (!d.run) return null;
   const n = d.run.channels.length;
   return { kind: "run", summary: d.run, items: d.t.map((at, k) => ({
-    t: at, channels: d.run.channels, sku: d.run.sku, weak: d.weak[k], plugged: d.plugged[k],
+    t: at, channels: d.run.channels, sku: d.run.sku, weak: d.weak[k], very: d.very[k], plugged: d.plugged[k], colour: d.colour[k],
     pct: d.pct.slice(k * n, k * n + n), held: d.held.slice(k * n, k * n + n) })) };
 }
 
@@ -172,21 +179,21 @@ function arrange() {
   if (s) $("#run-zip").href = `/api/history/run.zip?t=${s.start}${srcParam}`;
 
   const counts = { all: openSet.items.length };
-  for (const i of openSet.items) counts[labelKey(i)] = (counts[labelKey(i)] || 0) + 1;
+  for (const i of openSet.items) for (const k of [i.colour, weakKey(i)]) counts[k] = (counts[k] || 0) + 1;
   if (!counts[filter]) filter = "all";
   const seg = $("#label-seg");
   seg.innerHTML = "";
-  for (const k of ["all", "0", "1", "2", "3", "plugged", "none"]) {
+  for (const k of ["all", "g", "a", "r", "p", "n", "1", "2", "3"]) {
     if (!counts[k]) continue;
     const b = document.createElement("button");
     b.type = "button";
     b.classList.toggle("on", k === filter);
-    b.textContent = `${k === "all" ? "All" : labelOf(k).text} ${counts[k].toLocaleString()}`;
-    if (k !== "all") b.style.boxShadow = `inset 0 -3px ${labelOf(k).color}`;
+    b.textContent = `${k === "all" ? "All" : COLOURS[k] ? COLOURS[k].text : WEAK_WORDS[+k]} ${counts[k].toLocaleString()}`;
+    if (COLOURS[k]) b.style.boxShadow = `inset 0 -3px ${COLOURS[k].color}`;
     b.onclick = () => { filter = k; $("#tiles").scrollTop = 0; arrange(); };
     seg.appendChild(b);
   }
-  order = filter === "all" ? openSet.items.slice() : openSet.items.filter((i) => labelKey(i) === filter);
+  order = filter === "all" ? openSet.items.slice() : openSet.items.filter((i) => matches(i, filter));
   if (sortBy === "new") order.reverse();
   if (sortBy === "weak") order.sort((a, b) => weakest(a) - weakest(b) || a.t - b.t);
   clearTiles();
@@ -345,7 +352,7 @@ function fillTiles() {
 }
 
 function makeTile(i) {
-  const item = order[i], label = labelOf(labelKey(item)), el = document.createElement("button");
+  const item = order[i], label = COLOURS[item.colour], el = document.createElement("button");
   el.type = "button";
   el.className = "tile";
   el.style.cssText = `left:${(i % cols) * (tileW + TILE_GAP)}px;top:${Math.floor(i / cols) * (tileH + TILE_GAP)}px;` +
@@ -354,11 +361,10 @@ function makeTile(i) {
   el.querySelector(".cap").textContent = (openSet.kind === "kept" ? `${dayName(item.t)} ` : "") +
     (openSet.kind === "kept" ? clock(item.t) : fmtStamp(item.t).slice(11));
   const badge = el.querySelector(".badge");
-  const n = bits(item.weak);
-  badge.textContent = n > 3 ? n : label.badge;
+  badge.textContent = badgeOf(item);
   badge.style.background = label.color;
   const weak = item.channels.filter((_, c) => item.weak >> c & 1);
-  el.title = `${label.text}${weak.length ? `: ${weak.join(", ")}` : ""}`;
+  el.title = `${wordsOf(item)}${weak.length ? `: ${weak.join(", ")}` : ""}`;
   el.onclick = (e) => clickTile(i, e);
   styleTile(el, item);
   $("#tiles-space").appendChild(el);
@@ -418,8 +424,9 @@ function drawTile(el, item, trace) {
   const seq = trace.y.map((_, k) => k).sort((a, b) => (item.plugged >> b & 1) - (item.plugged >> a & 1));
   for (const k of seq) {
     const plug = item.plugged >> k & 1;
-    c.strokeStyle = plug ? PLUG_GREY : COLORS[k % COLORS.length];
-    c.lineWidth = plug ? 1 : item.weak >> k & 1 ? 2.2 : 1.3;
+    const spare = openSet.kind === "run" && isSpare(item.channels[k]) && !(item.very >> k & 1);
+    c.strokeStyle = plug ? PLUG_GREY : spare ? NONCRITICAL : COLORS[k % COLORS.length];
+    c.lineWidth = plug ? 1 : item.weak >> k & 1 && !spare ? 2.2 : 1.3;
     c.beginPath();
     trace.y[k].forEach((p, j) => (j ? c.lineTo(x(trace.x[j]), y(p)) : c.moveTo(x(trace.x[j]), y(p))));
     c.stroke();
@@ -517,7 +524,7 @@ async function refreshTiles() {
   photoSetup(await getJSON("/api/status"));
   const waiting = await loadRuns();
   const s = runSet && runSet.summary, now = s && runs.find((r) => Math.abs(r.start - s.start) < 0.01);
-  if (now && (now.picks !== s.picks || now.counts.none !== s.counts.none)) {
+  if (now && (now.picks !== s.picks || now.colours.n !== s.colours.n || now.rules !== s.rules)) {
     const set = await fetchRun(s.start);
     if (set && runSet && runSet.summary.start === set.summary.start) {
       const shown = openSet === runSet, box = $("#tiles"), top = box.scrollTop;

@@ -7,6 +7,7 @@ import socket
 import threading
 from urllib.parse import unquote
 
+from . import labelling
 from .adc import RATE_CODES
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,7 +18,7 @@ NUM_CHANNELS = 10  # ADS1263 AIN0-AIN9
 ADC_MODES = ("auto", "hardware", "simulate", "replay")
 FILE_RE = re.compile(r"^[\w .()\-]+\.csv$")
 SOLENOID_SOURCES = ("auto", "ros1", "none")
-SCHEMA = 3  # bump when saved settings need migrating
+SCHEMA = 4  # bump when saved settings need migrating
 NAME_RE = re.compile(r"^[A-Za-z0-9_\-]{1,32}$")
 
 
@@ -96,7 +97,7 @@ DEFAULTS = {
     "echoes": 10,              # faded previous sweeps kept on screen
     "continuous": True,        # record while the robot is picking
     "continuous_idle_min": 10,  # stop after N minutes without a pick
-    "weak_pct": 80,            # a channel is weak below this % of the run's best vacuum
+    "labelling": labelling.clean({}),   # how picks and the Emperor tile are coloured: see labelling.py
     "advanced": False,         # features still being tried out: for now, photos of placements
     "photos": False,           # take a small photo after each placement
     "photo_source": "camera",  # or "feed"
@@ -265,7 +266,7 @@ def validate(s):
     out["history_pct"] = _num(s["history_pct"], "History width", 5, 50)
     out["echoes"] = _num(s["echoes"], "Echoes", 0, 30, integer=True)
     out["continuous"] = bool(s.get("continuous"))
-    out["weak_pct"] = _num(s["weak_pct"], "Weak limit", 10, 100)
+    out["labelling"] = labelling.clean(s["labelling"])
     out["continuous_idle_min"] = _num(s["continuous_idle_min"], "Idle time before stopping", 1, 240, integer=True)
     out["advanced"] = bool(s.get("advanced"))
     out["photos"] = bool(s.get("photos"))
@@ -301,6 +302,11 @@ class Settings:
                     # Before schema 3 this was off unless asked for, and recordings could be started
                     # by hand or by a timetable. Now it's the only way anything is recorded.
                     merged["continuous"] = True
+                if saved.get("schema", 1) < 4 and "weak_pct" in saved:
+                    # Before schema 4 this was the only rule there was
+                    amber = saved["weak_pct"]
+                    merged["labelling"] = labelling.clean(
+                        {"default": {"amber_pct": amber, "red_pct": min(amber, labelling.DEFAULT["red_pct"])}})
                 self.values = validate(merged)
             except (OSError, ValueError, KeyError) as e:
                 print(f"[settings] ignoring bad {self.path}: {e}")

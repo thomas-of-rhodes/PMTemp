@@ -30,6 +30,7 @@ import zipfile
 from array import array
 from datetime import datetime
 
+from . import labelling
 from . import picks as measure
 from .csvformat import META, channel_columns, column
 from .settings import picks_dir, recordings_dir, replay_dir, robot_code, temp_dir
@@ -47,7 +48,8 @@ MAX_TILES = 100
 MAX_PICKS_ZIP = 1000
 BEFORE_S, AFTER_S = 0.5, 6.0   # what a pick's own CSV holds around its start
 TILE_BEFORE_S, TILE_STEP_S = 0.3, 0.035
-PICK_META = ["pick_result", "weak_channels", "plugged_channels", "held_kpa", "vacuum_pct"]
+PICK_META = ["pick_result", "weak_channels", "plugged_channels", "held_kpa", "vacuum_pct", "pick_colour"]
+COLOUR_WORDS = {"g": "green", "a": "amber", "r": "red", "p": "plugged", "n": "not measured"}
 
 
 def index_path(csv_path):
@@ -359,7 +361,8 @@ def pick_csv(parts, info):
             (info["sku"] or "") if first else "", info["robot"] if first else "",
             1 if started else "", info["id"] if first else "",
             *([info["result"], " ".join(info["weak"]), " ".join(info["plugged"]),
-               " ".join(map(str, info["held"])), " ".join(map(str, info["pct"]))] if first else [""] * 5),
+               " ".join(map(str, info["held"])), " ".join(map(str, info["pct"])), info["colour"]]
+              if first else [""] * len(PICK_META)),
         ])
     return text.getvalue().encode()
 
@@ -375,11 +378,11 @@ def _picks_table(infos):
     text = io.StringIO()
     w = csv.writer(text)
     channels = infos[0]["channels"]
-    w.writerow(["pick_id", "human_time", "sku", "result", "weak_channels", "plugged_channels",
+    w.writerow(["pick_id", "human_time", "sku", "result", "colour", "weak_channels", "plugged_channels",
                 *(f"{c}_held_kpa" for c in channels), *(f"{c}_vacuum_pct" for c in channels)])
     for i in infos:
         w.writerow([i["id"], datetime.fromtimestamp(i["t"]).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3], i["sku"] or "",
-                    i["result"], " ".join(i["weak"]), " ".join(i["plugged"]), *i["held"], *i["pct"]])
+                    i["result"], i["colour"], " ".join(i["weak"]), " ".join(i["plugged"]), *i["held"], *i["pct"]])
     return text.getvalue()
 
 
@@ -402,7 +405,8 @@ def _read_kept(path):
     if len(first) != len(header) or PICK_META[0] not in header:
         return None
     channels = [header[i] for i in channel_columns(header)]
-    row = {name: first[column(header, name)] for name in ["sku", *PICK_META]}
+    at = {name: column(header, name) for name in ["sku", *PICK_META]}
+    row = {name: first[i] if i is not None else "" for name, i in at.items()}
 
     def mask(text):
         marked = text.split()
@@ -410,7 +414,11 @@ def _read_kept(path):
 
     def numbers(text):
         return [float(x) if x else None for x in text.split()] or [None] * len(channels)
-    return {"channels": channels, "sku": row["sku"] or None, "simulated": "_SIM_" in os.path.basename(path),
+    colour = next((c for c, word in COLOUR_WORDS.items() if word == row["pick_colour"]), None)
+    if colour is None:   # kept before there were colours: go by the number of weak channels
+        colour = {"not measured": "n", "all plugged": "p", "all strong": "g", "1 weak": "a", "2 weak": "a"}.get(
+            row["pick_result"], "r")
+    return {"colour": colour, "channels": channels, "sku": row["sku"] or None, "simulated": "_SIM_" in os.path.basename(path),
             "weak": mask(row["weak_channels"]), "plugged": mask(row["plugged_channels"]),
             "held": numbers(row["held_kpa"]), "pct": [-1 if p is None else round(p) for p in numbers(row["vacuum_pct"])]}
 
@@ -472,7 +480,7 @@ class History:
         self.lock = threading.Lock()   # held while an index is built: never take it when sampling
         self.cache = {}                # path -> (size, FileIndex or None)
         self.fresh = {}                # path -> FileIndex of files finished in this run of PMTemp
-        self.labels = {}               # (file, start, picks, measured, weak_pct) -> classify()
+        self.labels = {}               # (file, start, picks, measured, rules) -> classify()
         self.kept_info = {}            # path -> (size, _read_kept())
 
     def start(self):
@@ -624,10 +632,15 @@ class History:
         return run(window_json, self._bare(parts), a) if parts else window_json([], a)
 
     # -- runs --
-    def _runs(self, source=None):
-        """([Run], oldest first; how many files haven't been read yet)."""
+    def _runs(self, source=None, last_s=None):
+        """([Run], oldest first; how many files haven't been read yet).
+        last_s: only look at files from this long before the newest one ended."""
         files, waiting = [], 0
-        for _, _, load in self._files(source):
+        found = self._files(source)
+        since = max((end for _, end, _ in found), default=0) - last_s if last_s else 0
+        for _, end, load in found:
+            if end < since:
+                continue
             try:
                 index = load(build=False)
             except LookupError:
@@ -667,18 +680,20 @@ class History:
 
     def _classify(self, runs):
         """{run: classify()} for each run, remembering the answers."""
-        pct = self.engine.settings.get()["weak_pct"]
+        rules = self.engine.settings.get()["labelling"]
         out, keys, jobs = {}, {}, []
         for r in runs:
             n = len(r.channels)
             drops = r.join(lambda f: (f.drops, n))
             measured = sum(1 for d in drops[::n] if d == d)
-            keys[r] = (r.parts[0][0].path, r.start, len(r), measured, pct)
+            rule = labelling.resolve(rules, r.sku)
+            keys[r] = (r.parts[0][0].path, r.start, len(r), measured, labelling.key(rule))
             hit = self.labels.get(keys[r])
             if hit:
                 out[r] = hit
             else:
-                jobs.append((r, (n, drops, r.join(lambda f: (f.held, n)), pct)))
+                jobs.append((r, (n, drops, r.join(lambda f: (f.held, n)), rule,
+                                 labelling.kinds(rule, r.channels))))
         if jobs:
             for (r, _), answer in zip(jobs, run(_classify_all, [args for _, args in jobs])):
                 # An earlier answer for this run, from when it was shorter, is no use now
@@ -687,9 +702,21 @@ class History:
                 self.labels[keys[r]] = out[r] = answer
         return out
 
-    @staticmethod
-    def _summary(r, c):
+    def latest_run(self):
+        runs = self._runs(last_s=86400)[0]
+        return runs[-1] if runs else None
+
+    def run_before(self, r):
+        """The run of the same SKU before this one, or None."""
+        return next((x for x in reversed(self._runs()[0]) if x.last < r.start and x.sku == r.sku
+                     and x.channels == r.channels), None)
+
+    def classified(self, r):
+        return self._classify([r])[r]
+
+    def _summary(self, r, c):
         n, counts = len(r.channels), {}
+        rule = labelling.resolve(self.engine.settings.get()["labelling"], r.sku)
         for k in range(len(r)):
             if c["pct"][k * n] < 0:
                 label = "none"
@@ -700,7 +727,8 @@ class History:
             counts[label] = counts.get(label, 0) + 1
         often = [i for i in range(n) if 2 * sum(p >> i & 1 for p in c["plugged"]) > len(r)]
         return {"start": r.start, "end": r.last, "sku": r.sku, "picks": len(r), "channels": r.channels,
-                "simulated": r.simulated, "counts": counts, "plugged_channels": [r.channels[i] for i in often],
+                "simulated": r.simulated, "counts": counts, "colours": {x: c["colour"].count(x) for x in "garpn"},
+                "kinds": labelling.kinds(rule, r.channels), "rules": labelling.key(rule), "plugged_channels": [r.channels[i] for i in often],
                 "best": c["best"], "best_kpa": c["best_kpa"], "limit_kpa": c["limit_kpa"]}
 
     def runs(self, source=None):
@@ -724,8 +752,8 @@ class History:
             return {"run": None}
         c, n = self._classify([r])[r], len(r.channels)
         held = [None if h != h else round(h, 1) for h in r.join(lambda f: (f.held, n))]
-        return {"run": self._summary(r, c), "t": list(r.picks()), "weak": c["weak"], "plugged": c["plugged"],
-                "pct": c["pct"], "held": held}
+        return {"run": self._summary(r, c), "t": list(r.picks()), "weak": c["weak"], "very": c["very"],
+                "plugged": c["plugged"], "colour": "".join(c["colour"]), "pct": c["pct"], "held": held}
 
     # -- single picks --
     def _robot(self, path):
@@ -752,6 +780,7 @@ class History:
         return {"t": t, "channels": r.channels, "sku": r.sku, "robot": robot, "id": pick_id(robot, t),
                 "file": name + (f"__{for_name(r.sku)}" if r.sku else "") + ".csv",
                 "result": measure.result(n, c["weak"][k], c["plugged"][k], measured),
+                "colour": COLOUR_WORDS[c["colour"][k]],
                 "weak": measure.names(r.channels, c["weak"][k]),
                 "plugged": measure.names(r.channels, c["plugged"][k]),
                 "held": [round(h, 2) for h in held] if measured else [],

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PMTemp · Labelling</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo">PMTemp</span>
+    <span id="pikpak" class="pikpak">…</span>
+  </div>
+  <nav class="tabs"><a href="/">Live</a><a href="/history">History</a><a href="/labelling" class="on">Labelling</a></nav>
+</header>
+
+<main>
+  <section class="card">
+    <div class="card-head">
+      <h2>Rules for</h2>
+      <div class="controls">
+        <select id="sku"></select>
+        <button id="reset" class="ghost" type="button">Use the defaults for this SKU</button>
+      </div>
+    </div>
+    <p id="about" class="muted small"></p>
+  </section>
+
+  <div class="lab-grid">
+    <form id="rules" class="lab-rules" autocomplete="off">
+      <section class="card">
+        <h2>How a pick is coloured</h2>
+        <p class="muted small">Used in History and on PMT-Emperor. Changing it recolours past picks too, except kept ones.</p>
+        <div class="lab-fields">
+          <label data-f="unit"><span>Limits are</span>
+            <select name="unit"><option value="pct">% of the run's best vacuum</option><option value="kpa">kPa below ambient, fixed</option></select></label>
+          <label data-f="amber_pct" class="u-pct"><span><i class="dot amber"></i>Weak: a circuit is under</span><b><input name="amber_pct" type="number" step="any"> %</b></label>
+          <label data-f="red_pct" class="u-pct"><span><i class="dot red"></i>Very weak: a circuit is under</span><b><input name="red_pct" type="number" step="any"> %</b></label>
+          <label data-f="amber_kpa" class="u-kpa"><span><i class="dot amber"></i>Weak: a circuit is under</span><b><input name="amber_kpa" type="number" step="any"> kPa</b></label>
+          <label data-f="red_kpa" class="u-kpa"><span><i class="dot red"></i>Very weak: a circuit is under</span><b><input name="red_kpa" type="number" step="any"> kPa</b></label>
+          <label data-f="red_count"><span><i class="dot red"></i>Also red: weak circuits in one pick, at least</span><b><input name="red_count" type="number" step="1"></b></label>
+        </div>
+        <h3>Circuits</h3>
+        <div class="table-wrap"><table id="circuits">
+          <thead><tr><th>Circuit</th><th>Treat as</th><th class="num">Weak in past runs</th><th></th></tr></thead><tbody></tbody>
+        </table></div>
+        <p class="muted small"><b>Non-critical circuit</b>: known to read badly without causing trouble, such as middle cups that sit on a
+          perforation. Being weak there doesn't count against the pick. <b>Ignored</b>: never counts at all.</p>
+        <div class="lab-fields">
+          <label data-f="stop_pct"><span><i class="dot red"></i>A non-critical circuit still makes a pick red under</span><b><input name="stop_pct" type="number" step="any"> %</b></label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>This robot's tile on PMT-Emperor</h2>
+        <p class="muted small">The worst colour wins. A good pick is a green one. Offline is judged by Emperor itself.</p>
+        <div class="lab-fields">
+          <label data-f="tile.window"><span>Look at the last</span><b><input name="tile.window" type="number" step="1"> picks</b></label>
+          <label data-f="tile.min_picks"><span>No colour until the run has</span><b><input name="tile.min_picks" type="number" step="1"> picks</b></label>
+          <label data-f="tile.good_amber"><span><i class="dot amber"></i>Good picks under</span><b><input name="tile.good_amber" type="number" step="any"> %</b></label>
+          <label data-f="tile.good_red"><span><i class="dot red"></i>Good picks under</span><b><input name="tile.good_red" type="number" step="any"> %</b></label>
+          <label data-f="tile.best_amber"><span><i class="dot amber"></i>Run's best vacuum under (blank: off)</span><b><input name="tile.best_amber" type="number" step="any"> kPa</b></label>
+          <label data-f="tile.best_red"><span><i class="dot red"></i>Run's best vacuum under (blank: off)</span><b><input name="tile.best_red" type="number" step="any"> kPa</b></label>
+          <label data-f="tile.plugged"><span>A circuit is newly plugged</span>
+            <select name="tile.plugged"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>
+          <label data-f="tile.fault"><span>The sensors can't be read</span>
+            <select name="tile.fault"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>
+          <label data-f="tile.idle_min"><span>Idle (no colour) after no picks for</span><b><input name="tile.idle_min" type="number" step="any"> min</b></label>
+        </div>
+      </section>
+
+      <section class="card lab-save">
+        <button id="save" type="submit">Save rules</button>
+        <button id="undo" type="button" class="ghost">Undo changes</button>
+        <span id="msg" class="muted"></span>
+      </section>
+    </form>
+
+    <aside class="lab-side">
+      <section class="card">
+        <h2>What these rules make of past runs</h2>
+        <p id="preview-note" class="muted small"></p>
+        <div id="preview"></div>
+      </section>
+      <section class="card">
+        <h2>Copy to another robot</h2>
+        <p class="muted small">Rules live on each robot. Copy them here, then paste them into this box on the other robot's Labelling page.</p>
+        <textarea id="transfer" rows="4" spellcheck="false" aria-label="Rules as text"></textarea>
+        <div class="row">
+          <button id="copy" type="button" class="ghost">Copy this robot's rules</button>
+          <button id="paste" type="button" class="ghost">Use the rules in the box</button>
+        </div>
+        <p id="transfer-msg" class="muted small"></p>
+      </section>
+    </aside>
+  </div>
+</main>
+<script src="/static/labelling.js"></script>
+</body>
+</html>

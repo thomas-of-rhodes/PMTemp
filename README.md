@@ -9,7 +9,8 @@ web page you open over OpenVPN. The page has:
 - a **live pressure chart** with all enabled channels, plus solenoid lanes when solenoid data is available
 - **recording to CSV**, by itself, whenever the robot is picking. Files older than 30 days are deleted
   automatically, and the oldest go early if the SD card runs low.
-- a **History page** (*Look back*): every run of picks as a wall of tiles, coloured by how many channels were weak
+- a **History page** (*Look back*): every run of picks as a wall of green, amber and red tiles
+- a **Labelling page**: what makes a pick, and this robot's tile on the office TV, amber or red. It can differ per SKU
 - **settings**: channel names and calibration, sample rate, retention, and so on
 
 It uses only the Python standard library, because the PMT Pis have no internet access for `pip`.
@@ -61,9 +62,9 @@ The Pi's clock is synced from the robot PC's time server with `set-time-source.s
 data, and live carries on as normal for everyone.
 
 **Runs** are listed on the left. A run is one SKU; going 20 minutes without a pick also ends it. The coloured bar shows
-the mix of labels. If the SKU isn't known, runs are split by the gaps only.
+the mix of colours. If the SKU isn't known, runs are split by the gaps only.
 
-**Tiles**: opening a run shows every pick as a small chart with a coloured border. Filter by label, or sort by time or
+**Tiles**: opening a run shows every pick as a small chart with a coloured border. Filter by colour, or sort by time or
 weakest first. Clicking a tile opens the pick above. **Previous / Next pick** (arrow keys) then follow the tiles.
 
 You can also go back a number of minutes, go to a date and time, or click a timeline. **Play** (space bar) at full speed
@@ -81,29 +82,48 @@ From ROS1 if the robot has it (PP7). Otherwise the Pi asks the robot PC every 5 
 panel says so. If it answers that no SKU is set, picks are recorded as `unknown`. The simulator doesn't ask, unless the address is on
 the same PC.
 
-### Labels
+### Colours
 
-Labels are only what was measured: nothing is inferred about why.
+Colours are only what was measured: nothing is inferred about why.
 
-| Label | Border |
+| Colour | With the default rules |
 |---|---|
-| All strong | green |
-| 1 weak, 2 weak, 3+ weak | yellow, orange, red |
-| All plugged, or not measured | grey |
+| Green | all strong |
+| Amber | 1 or 2 weak channels |
+| Red | a channel under 40%, or 3 or more weak |
+| Grey | all plugged, or not measured |
 
 For each channel of each pick, PMTemp measures how far below ambient it was held, just before release. A channel is **weak**
-if that's under 80% (a setting) of the best in the run. The limit is the dashed red line on the charts. As it's relative
-to the run, a poor vacuum supply for a whole run shows as a poorer *best vacuum* in the run's heading, not as weak picks.
+if that's under 80% of the best in the run. As it's relative to the run, a poor vacuum supply for a whole run shows as a
+poorer *best vacuum* in the run's heading, not as weak picks. Limits can be in kPa below ambient instead.
 
 A **plugged** channel (an ejector with no cups on it) reads the same on every pick: within 1 kPa over 20 picks, or within
 0.8 kPa over a whole run of 10 to 19. It's drawn grey and not counted. In a run of fewer than 10 picks it can't be told apart.
 
-Labels are worked out when you look, so changing the limit relabels old picks too. Kept picks hold on to the label they had.
+Colours are worked out when you look, so changing a rule recolours old picks too. Kept picks hold on to the label they had.
+
+## Labelling
+
+The **Labelling** tab has the rules, as a default for all SKUs and the differences for any SKU that needs its own. A preview shows what
+the rules would do to recent runs before you save. *Copy* and *Paste* carry rules to another robot.
+
+Every channel is one of:
+
+- **Critical circuit** (the default): a weak reading counts.
+- **Non-critical circuit**: known to read badly on this SKU without causing trouble, such as a line whose cups often sit on a perforation. It
+  only counts if it nearly stops pulling (under 20%).
+- **Ignored**: never counts.
+
+Set these per SKU. They belong to the hose, not the cups: if hoses are swapped on the gripper, check them again.
+
+The same page sets when this robot's tile on [PMT-Emperor](https://github.com/LeapAutomation/pmt-emperor), the fleet TV, turns amber or red. By default
+that's under 90% and under 80% green over the last 50 picks. Emperor reads the verdict from here and copies the recordings (`/api/files`).
+It can't change anything on the Pi.
 
 ## Line up at ambient
 
 A tick box on the live page, next to *Delay*, for sensors that read a little high or low. At ambient they all feel the same air, so each trace is shifted
-up or down by a constant to meet the middle one (the median). **Display only:** recordings, History and the weak-channel labels use the measured values.
+up or down by a constant to meet the middle one (the median). **Display only:** recordings, History and the colours use the measured values.
 
 - It uses the newest half second of steady ambient with the solenoids off. The shifts are shown beside the readings, and don't change until it's unticked and ticked again, so a drifting sensor still shows.
 - If a channel is more than 15 kPa from the middle, nothing is shifted and the page says which one: that's a fault, not sensor variation.
@@ -214,4 +234,5 @@ The defaults (`0.002421`, `-0.00842`) come from the old `config.yaml`.
 6. Runs, pick tiles, weak and plugged labels, kept picks ✔
 7. SKU from the robot PC on robots without ROS1 ✔
 8. Photos of placements: on trial on PP6
-9. Solenoid states from ROS1 (PP7) and ROS2 (PP18)
+9. Labelling page, and the fleet TV (PMT-Emperor) ✔
+10. Solenoid states from ROS1 (PP7) and ROS2 (PP18)

@@ -12,6 +12,7 @@ from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
 from .sku import SkuSource
 from .solenoids import Solenoids
+from .tile import Tile
 from .updater import Updater
 from .settings import DEFAULT_NAME, ROOT, Settings, picks_dir
 
@@ -53,6 +54,7 @@ class Engine:
         self.solenoids = Solenoids(self)
         self.sku = SkuSource(self)
         self.photos = Photos(self)
+        self.tile = Tile(self)
         self.started = time.time()
         self._usage = (0, 0, 0, 0)  # when, bytes of recordings and kept picks, recordings, kept picks
         self.version = read_version()
@@ -65,6 +67,7 @@ class Engine:
         self.sampler.start()
         self.sku.start()
         self.history.start()
+        self.tile.start()
         threading.Thread(target=self._housekeeping, name="housekeeping", daemon=True).start()
 
     def _housekeeping(self):
@@ -137,8 +140,9 @@ class Engine:
             "photos": self.photos.status(),
             "photo_delays": cfg["photo_delays"],
             "picks": {"count": s.trigger.count, "trigger": s.trigger.source},
-            "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa", "weak_pct")},
+            "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa")},
             "recording": self.recorder.status(),
+            "tile": self.tile.status(),
             "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6),
                      "used_mb": round(disk.used / 1e6), "recordings_mb": round(rec_bytes / 1e6, 1),
                      "recordings_files": rec_files, "kept_picks": kept,

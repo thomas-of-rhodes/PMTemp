@@ -9,6 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+from . import files, tile
 from .recorder import safe_path
 from .settings import FILE_RE, ROOT, public, replay_dir
 
@@ -136,6 +137,16 @@ def make_handler(engine):
             ctype = ctype or TYPES.get(os.path.splitext(path)[1], "application/octet-stream")
             self._send(200, body, ctype, extra)
 
+        def _labelling(self):
+            runs = engine.history._runs()[0]
+            skus = {}
+            for r in runs:
+                skus[r.sku or "unknown"] = skus.get(r.sku or "unknown", 0) + len(r)
+            names = {c: None for r in runs[-50:] for c in r.channels}
+            names.update({c["name"]: None for c in engine.sampler.channels})
+            return {"rules": engine.settings.get()["labelling"], "skus": skus, "channels": list(names),
+                    "pikpak": engine.settings.get()["pikpak_name"]}
+
         # -- routes --
         def do_GET(self):
             path = urlparse(self.path).path
@@ -144,6 +155,16 @@ def make_handler(engine):
                     self._file(os.path.join(WEB_DIR, "index.html"))
                 elif path == "/history":
                     self._file(os.path.join(WEB_DIR, "history.html"))
+                elif path == "/labelling":
+                    self._file(os.path.join(WEB_DIR, "labelling.html"))
+                elif path == "/api/labelling":
+                    self._json(self._labelling())
+                elif path == "/api/files":
+                    self._json_zip(files.listing(engine))
+                elif path == "/api/files/part":
+                    q = {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+                    body, length, size = files.part(engine, q.get("folder", "recordings"), q["name"], int(q.get("from", 0)))
+                    self._send(200, body, "application/gzip", {"X-Part-Length": str(length), "X-File-Size": str(size)})
                 elif path.startswith("/api/history/"):
                     self._history(path[len("/api/history/"):])
                 elif path.startswith("/static/"):
@@ -211,6 +232,11 @@ def make_handler(engine):
                 body = self._body()
                 if path == "/api/settings":
                     self._json(public(engine.update_settings(body)))
+                elif path == "/api/labelling":
+                    engine.update_settings({"labelling": body.get("rules")})
+                    self._json(self._labelling())
+                elif path == "/api/labelling/preview":
+                    self._json(tile.preview(engine, body.get("sku"), body.get("rules")))
                 elif path == "/api/camera/try":
                     self._send(200, engine.photos.try_region(body.get("region")), "image/jpeg")
                 elif path.startswith("/api/history/"):

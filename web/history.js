@@ -422,15 +422,15 @@ function showDetails(r, ready) {
   showPhotos(p).catch(() => {});
   chip.classList.toggle("hidden", !info);
   if (info) {
-    const label = labelOf(labelKey(info)), n = bits(info.weak);
-    chip.textContent = n > 3 ? `${n} weak` : n === 3 ? "3 weak" : label.text;
-    chip.style.background = label.color;
+    chip.textContent = wordsOf(info);
+    chip.style.background = COLOURS[info.colour].color;
   }
   channels.forEach((name, i) => {
     const el = document.getElementById(`lx${i}`), c = info ? info.channels.indexOf(name) : -1;
     const ok = c >= 0 && measured(info), plug = ok && info.plugged >> c & 1, weak = ok && info.weak >> c & 1;
-    el.className = "verdict" + (weak ? " weak" : "");
-    el.textContent = !ok ? "" : plug ? "plugged" : `${weak ? "weak: " : ""}held ${info.held[c]} kPa, ${info.pct[c]}%`;
+    const spare = weak && isSpare(name) && !(info.very >> c & 1);
+    el.className = "verdict" + (weak && !spare ? " weak" : "");
+    el.textContent = !ok ? "" : plug ? "plugged" : `${spare ? "weak, non-critical: " : weak ? "weak: " : ""}held ${info.held[c]} kPa, ${info.pct[c]}%`;
   });
   $("#tl-day-label").textContent = new Date(pos * 1000)
     .toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });

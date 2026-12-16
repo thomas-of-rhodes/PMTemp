@@ -3,7 +3,8 @@
 For each channel of each pick we keep the pressure it held just before release, and how
 far below ambient that was (the "drop"). The label is worked out later, for a whole run
 of picks, because what counts as weak depends on the vacuum available at the time: a
-channel is weak if its drop is under weak_pct % of the best in the run.
+channel is weak if its drop is under a set % of the best in the run (or, if so chosen, under
+a fixed number of kPa). The colour then follows from the rules in labelling.py.
 
 A plugged channel (an ejector with no cups on it) gives the same reading every time,
 which real cups on real product never do. Plugged channels aren't counted.
@@ -88,21 +89,25 @@ class PickMeter:
         return [(key, ([round(a - h, 2) for a, h in zip(self.ambient, held)], [round(h, 2) for h in held]))]
 
 
-def classify(n, drops, held, weak_pct):
+def classify(n, drops, held, rule, kinds):
     """Label the picks of one run. drops and held are flat: n channels per pick, NaN if not measured.
+    rule: see labelling.py. kinds: "critical", "noncritical" or "ignore" for each channel.
 
     Returns best (the best drop, kPa), best_kpa and limit_kpa (as pressures), and for each
-    pick: weak and plugged (bit masks of channels), and pct (flat; -1 if not measured)."""
+    pick: weak, very (weak) and plugged (bit masks of channels), pct (flat; -1 if not measured),
+    and colour: g(reen), a(mber), r(ed), p (nothing but plugged channels) or n(ot measured)."""
     picks = len(drops) // n if n else 0
     good = sorted((d for d in drops if not math.isnan(d)), reverse=True)
-    out = {"best": None, "best_kpa": None, "limit_kpa": None, "weak": [0] * picks,
-           "plugged": [0] * picks, "pct": [-1] * (picks * n)}
+    out = {"best": None, "best_kpa": None, "limit_kpa": None, "weak": [0] * picks, "very": [0] * picks,
+           "plugged": [0] * picks, "pct": [-1] * (picks * n), "colour": ["n"] * picks}
     if not good:
         return out
     best = max(0.1, good[int(len(good) * 0.05)])   # not the very best, which may be a blip
     ambient = median([d + h for d, h in zip(drops, held) if not math.isnan(d)])
+    fixed = rule["unit"] == "kpa"
+    amber, red = (rule["amber_kpa"], rule["red_kpa"]) if fixed else (rule["amber_pct"], rule["red_pct"])
     out.update(best=round(best, 1), best_kpa=round(ambient - best, 1),
-               limit_kpa=round(ambient - best * weak_pct / 100, 1))
+               limit_kpa=round(ambient - (amber if fixed else best * amber / 100), 1))
     pct = out["pct"]
     for i, d in enumerate(drops):
         if not math.isnan(d):
@@ -122,9 +127,23 @@ def classify(n, drops, held, weak_pct):
                     out["plugged"][k] |= 1 << c
                 marked = j + size
     for k in range(picks):
+        if pct[k * n] < 0:
+            continue
+        weak = very = against = counted = 0
         for c in range(n):
-            if 0 <= pct[k * n + c] < weak_pct and not out["plugged"][k] >> c & 1:
-                out["weak"][k] |= 1 << c
+            if out["plugged"][k] >> c & 1 or kinds[c] == "ignore":
+                continue
+            counted += 1
+            value = drops[k * n + c] if fixed else pct[k * n + c]
+            spare = kinds[c] == "noncritical"
+            if value < amber:
+                weak |= 1 << c
+                against += not spare
+            if pct[k * n + c] < rule["stop_pct"] if spare else value < red:
+                very |= 1 << c
+        out["weak"][k], out["very"][k] = weak, very
+        out["colour"][k] = ("p" if not counted else "r" if very or against >= rule["red_count"]
+                            else "a" if against else "g")
     return out
 
 
