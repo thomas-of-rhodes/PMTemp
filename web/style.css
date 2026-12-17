@@ -336,3 +336,27 @@ main.hist { grid-template-columns: 270px minmax(0, 1fr); max-width: 1700px; alig
 button.small { padding: 4px 10px; }
 textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; font: 12px ui-monospace, Consolas, monospace; margin-bottom: 8px; }
 @media (max-width: 900px) { .lab-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ------------------------------------------------ Test Mode: everything colourful goes blue.
+   Faults on the live page (--danger) stay red */
+:root.test {
+  --accent: #4da3ff; --warn: #9cc9ff; --vac: #4da3ff; --eject: #b8dcff;
+  --bg: #07111f; --panel: #0d1b2e; --panel-2: #13263f; --line: #1f3d63; --grid: #152a45;
+}
+:root.light.test {
+  --accent: #1565c0; --warn: #1565c0; --danger: #0b2f6b; --vac: #1565c0; --eject: #4aa3e8;
+  --bg: #e3eefa; --panel: #ffffff; --panel-2: #e6f0fa; --line: #bcd3ea; --grid: #dde8f4;
+}
+.test .pill.rec, .pill.test { background: #1f6fd6; border-color: #1f6fd6; color: #fff; }
+.test-switch {
+  display: inline-flex; align-items: center; gap: 8px; background: transparent; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px 5px 6px;
+}
+.test-switch i { width: 34px; height: 18px; border-radius: 9px; background: var(--line); position: relative; transition: background .15s; }
+.test-switch i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .15s; }
+.test-switch[aria-checked=true] { background: #1f6fd6; border-color: #1f6fd6; color: #fff; }
+.test-switch[aria-checked=true] i { background: #0b2f6b; }
+.test-switch[aria-checked=true] i::after { left: 18px; }
+.test-bar { background: #1f6fd6; color: #fff; padding: 10px 14px; border-radius: 8px; }
+.test-bar b { letter-spacing: 1px; margin-right: 6px; }
+.light .runs .run.test { border-left: 4px solid #1f6fd6; }

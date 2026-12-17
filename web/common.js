@@ -9,6 +9,21 @@ const COLORS = document.documentElement.classList.contains("light")
      "#00796b", "#c2185b", "#6d4c41", "#546e7a", "#7a7a10"]
   : ["#4fc3f7", "#ff8a65", "#81c784", "#ba68c8", "#ffd54f",
      "#4db6ac", "#f06292", "#a1887f", "#90a4ae", "#dce775"];
+// Test Mode: all the colours go blue. Channels differ in shade, so they can still be told apart.
+const REAL_COLORS = [...COLORS];
+const TEST_COLORS = document.documentElement.classList.contains("light")
+  ? ["#1565c0", "#4aa3e8", "#0b2f6b", "#00a0c6", "#7d8fe0",
+     "#2f5f9e", "#79c2ea", "#3949ab", "#4f7f9f", "#0d6f8c"]
+  : ["#4da3ff", "#b8dcff", "#2b6fe0", "#4fe0ff", "#8d9bff",
+     "#7fb2e0", "#1fa8d8", "#d3e6ff", "#5b86c4", "#9adcf0"];
+let testLook = false;
+function lookLikeTest(on) {     // true if it changed
+  if (on === testLook) return false;
+  testLook = on;
+  document.documentElement.classList.toggle("test", on);
+  COLORS.splice(0, COLORS.length, ...(on ? TEST_COLORS : REAL_COLORS));
+  return true;
+}
 const Y_MIN = 0, Y_MAX = 160;
 
 function pref(key, fallback) {

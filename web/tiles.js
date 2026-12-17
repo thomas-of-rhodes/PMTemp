@@ -7,6 +7,12 @@ const COLOURS = {
   g: { color: "#1a9c5b", text: "Green" }, a: { color: "#e39a00", text: "Amber" }, r: { color: "#c62828", text: "Red" },
   p: { color: "#8895a3", text: "All plugged" }, n: { color: "#b9c2cc", text: "Not measured" },
 };
+// A run in Test Mode: the same, in blue
+const TEST_COLOURS = {
+  g: { color: "#6db3ee", text: "Good" }, a: { color: "#2474c8", text: "Fair" }, r: { color: "#0b2f6b", text: "Poor" },
+  p: COLOURS.p, n: COLOURS.n,
+};
+const coloursOf = (test) => (test ? TEST_COLOURS : COLOURS);
 const WEAK_WORDS = ["All strong", "1 weak", "2 weak", "3+ weak"];   // 3 stands for 3 or more
 const NONCRITICAL = "#7f93ad";
 const PLUG_GREY = "#b4bdc7";
@@ -80,16 +86,18 @@ async function loadKept() {
 
 const clock = (t) => fmtStamp(t).slice(11, 16);
 const dayName = (t) => new Date(t * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+// "Sat 5 Dec, 08:46–10:12", or with both days if it went past midnight
+const fromTo = (r) => `${dayName(r.start)}, ${clock(r.start)}–${dayName(r.end) === dayName(r.start) ? "" : `${dayName(r.end)}, `}${clock(r.end)}`;
 const skuName = (s) => (s && s !== "unknown" ? s.replace(/_/g, " ") : "Unknown SKU");
 
 function drawRuns() {
   const box = $("#runs");
   const top = box.scrollTop;
   box.innerHTML = "";
-  const card = (on, title, line, counts, click) => {
+  const card = (on, title, line, counts, click, test) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = "run" + (on ? " on" : "");
+    b.className = "run" + (on ? " on" : "") + (test ? " test" : "");
     b.innerHTML = `<b></b><span></span><i class="mix"></i>`;
     b.querySelector("b").textContent = title;
     b.querySelector("span").textContent = line;
@@ -99,7 +107,7 @@ function drawRuns() {
       if (!n) continue;
       const bar = document.createElement("i");
       bar.style.width = `${(100 * n) / total}%`;
-      bar.style.background = COLOURS[k].color;
+      bar.style.background = coloursOf(test)[k].color;
       b.querySelector(".mix").appendChild(bar);
     }
     b.onclick = click;
@@ -114,9 +122,9 @@ function drawRuns() {
   for (const r of runs) {
     if (sku && r.sku !== sku) continue;
     const on = openSet && openSet.kind === "run" && Math.abs(openSet.summary.start - r.start) < 0.01;
-    card(on, (r.simulated ? "SIM · " : "") + skuName(r.sku),
-      `${dayName(r.start)}, ${clock(r.start)}–${clock(r.end)} · ${r.picks.toLocaleString()} pick${r.picks === 1 ? "" : "s"}`,
-      r.colours, () => openRun(r.start).catch((e) => say(e.message)));
+    card(on, (r.test ? "TEST · " : "") + (r.simulated ? "SIM · " : "") + skuName(r.sku),
+      `${fromTo(r)} · ${r.picks.toLocaleString()} pick${r.picks === 1 ? "" : "s"}`,
+      r.colours, () => openRun(r.start).catch((e) => say(e.message)), r.test);
   }
   if (!box.children.length) box.innerHTML = `<p class="muted small">No runs yet. They appear as the robot picks.</p>`;
   box.scrollTop = top;
@@ -127,7 +135,7 @@ async function fetchRun(t) {
   if (!d.run) return null;
   const n = d.run.channels.length;
   return { kind: "run", summary: d.run, items: d.t.map((at, k) => ({
-    t: at, channels: d.run.channels, sku: d.run.sku, weak: d.weak[k], very: d.very[k], plugged: d.plugged[k], colour: d.colour[k],
+    t: at, test: d.run.test, channels: d.run.channels, sku: d.run.sku, weak: d.weak[k], very: d.very[k], plugged: d.plugged[k], colour: d.colour[k],
     pct: d.pct.slice(k * n, k * n + n), held: d.held.slice(k * n, k * n + n) })) };
 }
 
@@ -165,10 +173,12 @@ function openTiles(set) {
 }
 
 function arrange() {
-  const s = openSet.summary;
-  $("#tiles-title").textContent = s ? skuName(s.sku) : "Kept picks";
+  const s = openSet.summary, colours = coloursOf(s && s.test);
+  if (lookLikeTest(!!(s && s.test)) && channels.length) { buildLegend(); dirty = true; }
+  $("#pill-test").classList.toggle("hidden", !(s && s.test));
+  $("#tiles-title").textContent = s ? (s.test ? "TEST · " : "") + skuName(s.sku) : "Kept picks";
   if (s) {
-    const mins = (s.end - s.start) / 60, words = [`${dayName(s.start)}, ${clock(s.start)}–${clock(s.end)}`,
+    const mins = (s.end - s.start) / 60, words = [`${fromTo(s)}`,
       `${s.picks.toLocaleString()} picks`];
     if (s.picks > 5 && mins > 0.2) words.push(`${((s.picks - 1) / mins).toFixed(1)} a minute`);
     if (s.best_kpa !== null) words.push(`best vacuum ${s.best_kpa} kPa`, `weak above ${s.limit_kpa} kPa`);
@@ -192,8 +202,8 @@ function arrange() {
     const b = document.createElement("button");
     b.type = "button";
     b.classList.toggle("on", k === filter);
-    b.textContent = `${k === "all" ? "All" : COLOURS[k] ? COLOURS[k].text : WEAK_WORDS[+k]} ${counts[k].toLocaleString()}`;
-    if (COLOURS[k]) b.style.boxShadow = `inset 0 -3px ${COLOURS[k].color}`;
+    b.textContent = `${k === "all" ? "All" : colours[k] ? colours[k].text : WEAK_WORDS[+k]} ${counts[k].toLocaleString()}`;
+    if (colours[k]) b.style.boxShadow = `inset 0 -3px ${colours[k].color}`;
     b.onclick = () => { filter = k; $("#tiles").scrollTop = 0; arrange(); };
     seg.appendChild(b);
   }
@@ -356,7 +366,7 @@ function fillTiles() {
 }
 
 function makeTile(i) {
-  const item = order[i], label = COLOURS[item.colour], el = document.createElement("button");
+  const item = order[i], label = coloursOf(item.test)[item.colour], el = document.createElement("button");
   el.type = "button";
   el.className = "tile";
   el.style.cssText = `left:${(i % cols) * (tileW + TILE_GAP)}px;top:${Math.floor(i / cols) * (tileH + TILE_GAP)}px;` +
@@ -418,7 +428,7 @@ function drawTile(el, item, trace) {
   const x = (ms) => ((ms + 300) / (viewCfg.sweep_s * 1000 + 300)) * W;
   const y = (p) => H - 2 - ((Math.min(125, Math.max(20, p)) - 20) / 105) * (H - 4);
   if (openSet.summary && openSet.summary.limit_kpa !== null) {
-    c.strokeStyle = "rgba(198,40,40,.45)";
+    c.strokeStyle = testLook ? "rgba(11,47,107,.45)" : "rgba(198,40,40,.45)";
     c.setLineDash([3, 3]);
     c.beginPath(); c.moveTo(0, y(openSet.summary.limit_kpa)); c.lineTo(W, y(openSet.summary.limit_kpa)); c.stroke();
     c.setLineDash([]);
@@ -528,7 +538,7 @@ async function refreshTiles() {
   photoSetup(await getJSON("/api/status"));
   const waiting = await loadRuns();
   const s = runSet && runSet.summary, now = s && runs.find((r) => Math.abs(r.start - s.start) < 0.01);
-  if (now && (now.picks !== s.picks || now.colours.n !== s.colours.n || now.rules !== s.rules)) {
+  if (now && (now.picks !== s.picks || now.colours.n !== s.colours.n || now.rules !== s.rules || now.test !== s.test)) {
     const set = await fetchRun(s.start);
     if (set && runSet && runSet.summary.start === set.summary.start) {
       const shown = openSet === runSet, box = $("#tiles"), top = box.scrollTop;

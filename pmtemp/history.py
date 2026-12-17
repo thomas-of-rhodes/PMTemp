@@ -448,8 +448,9 @@ def pieces(files, a, b):
 
 
 class Run:
-    def __init__(self, sku, parts):
+    def __init__(self, sku, parts, test=None):
         self.sku, self.parts = sku, parts       # parts: [(file, first pick, past the last)]
+        self.test = test                        # which test it was (see testmode.py), None if it's real work
         f, i, _ = parts[0]
         self.channels, self.simulated, self.start = f.channels, f.simulated, f.picks[i]
 
@@ -472,6 +473,21 @@ class Run:
 
     def picks(self):
         return self.join(lambda f: (f.picks, 1))
+
+
+def _cut(bits, edges):
+    """Split stretches of picks, (start, sku, file, first pick, past the last), wherever Test Mode went on or off."""
+    out = []
+    for t, sku, f, i, j in bits:
+        for e in edges[bisect.bisect_right(edges, t):]:
+            if e > f.picks[j - 1]:
+                break
+            k = bisect.bisect_left(f.picks, e, i, j)
+            if k > i:
+                out.append((f.picks[i], sku, f, i, k))
+                i = k
+        out.append((f.picks[i], sku, f, i, j))
+    return out
 
 
 class History:
@@ -668,14 +684,17 @@ class History:
                         first = None
             taken.append(f)
         runs = []
+        tests = None if source else self.engine.tests     # an uploaded file may be another robot's
+        if tests:
+            bits = _cut(bits, tests.edges())
         for t, sku, f, i, j in sorted(bits, key=lambda b: b[0]):
-            r = runs[-1] if runs else None
-            if (r and t - r.last < RUN_GAP_S and (not sku or not r.sku or sku == r.sku)
+            r, test = runs[-1] if runs else None, tests.at(t) if tests else None
+            if (r and r.test == test and t - r.last < RUN_GAP_S and (not sku or not r.sku or sku == r.sku)
                     and r.channels == f.channels and r.simulated == f.simulated):
                 r.parts.append((f, i, j))
                 r.sku = r.sku or sku
             else:
-                runs.append(Run(sku, [(f, i, j)]))
+                runs.append(Run(sku, [(f, i, j)], test))
         return runs, waiting
 
     def _classify(self, runs):
@@ -709,6 +728,7 @@ class History:
     def run_before(self, r):
         """The run of the same SKU before this one, or None."""
         return next((x for x in reversed(self._runs()[0]) if x.last < r.start and x.sku == r.sku
+                     and (x.test is None or r.test is not None)
                      and x.channels == r.channels), None)
 
     def classified(self, r):
@@ -727,7 +747,7 @@ class History:
             counts[label] = counts.get(label, 0) + 1
         often = [i for i in range(n) if 2 * sum(p >> i & 1 for p in c["plugged"]) > len(r)]
         return {"start": r.start, "end": r.last, "sku": r.sku, "picks": len(r), "channels": r.channels,
-                "simulated": r.simulated, "counts": counts, "colours": {x: c["colour"].count(x) for x in "garpn"},
+                "simulated": r.simulated, "test": r.test is not None, "counts": counts, "colours": {x: c["colour"].count(x) for x in "garpn"},
                 "kinds": labelling.kinds(rule, r.channels), "rules": labelling.key(rule), "plugged_channels": [r.channels[i] for i in often],
                 "best": c["best"], "best_kpa": c["best_kpa"], "limit_kpa": c["limit_kpa"]}
 

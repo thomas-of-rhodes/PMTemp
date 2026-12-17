@@ -417,6 +417,7 @@ async function pollStatus() {
     setPill("#pill-rate", a.error ? "" : `${a.rate_actual} / ${a.rate_target} Hz`,
             a.rate_actual && a.rate_actual < a.rate_target * 0.9 ? "warn" : "");
 
+    showTest(st.test);
     const banner = $("#banner");
     if (a.error) {
       banner.className = "banner bad";
@@ -476,6 +477,25 @@ function skuText(s) {
   const last = name && s.heard_age_s !== null ? `${name}, last heard ${fmtDuration(s.heard_age_s)} ago. ` : "unknown. ";
   return `${last}Robot PC: ${s.error}`;
 }
+
+// ---------------------------------------------------------------- Test Mode
+function showTest(t) {
+  if (!t) return;
+  if (lookLikeTest(t.on)) { buildLegend(); diskSig = null; }
+  $("#test-btn").setAttribute("aria-checked", String(t.on));
+  $("#test-bar").classList.toggle("hidden", !t.on);
+  if (t.on) {
+    $("#test-text").textContent = (t.started ? `Picks since ${fmtStamp(t.since).slice(11, 16)} are marked as a test, not real work.`
+      : "Ready. Picks from now on are marked as a test, not real work.") +
+      ` It turns itself off when the run ends: ${t.gap_min} minutes without a pick, or another product.`;
+  }
+}
+$("#test-btn").onclick = async () => {
+  const on = $("#test-btn").getAttribute("aria-checked") !== "true";
+  $("#test-btn").disabled = true;
+  try { showTest(await post("/api/test", { on })); } catch (e) { alert(`Test Mode wasn't changed: ${e.message}`); }
+  $("#test-btn").disabled = false;
+};
 
 // ---------------------------------------------------------------- recording
 $("#continuous").onchange = async () => {
@@ -607,7 +627,7 @@ function drawDisk(d) {
   const free = Math.max(0, d.free_mb);
   const whole = rec + photos + other + free || 1;
   const sig = [Math.round(rec), d.recordings_files, d.kept_picks, Math.round(photos), Math.round(d.photos / 10), Math.round(other / 100), Math.round(free / 100)].join();
-  if (sig === diskSig) return;
+  if (sig === diskSig) return;     // (showTest clears it, as the colours change)
   diskSig = sig;
 
   const days = lastStatus && lastStatus.retention_days ? lastStatus.retention_days : 30;

@@ -210,6 +210,8 @@ class Recorder:
             print(f"[recorder] writing {self.file.name}")
         started = self.file.write(sample, self.engine.sku.value)
         key = None if started is None else (self.file.index, started)
+        if started is not None:
+            self.engine.tests.on_pick(self.file.index.picks[started], self.file.sku)
         self._measured(self.meter.feed(t, sample[1], sample[2], key))
         if self.meter.released:
             index, i = self.meter.released

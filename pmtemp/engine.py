@@ -6,12 +6,13 @@ import threading
 import time
 
 from . import sysinfo
-from .history import History
+from .history import RUN_GAP_S, History
 from .photos import Photos, on_card
 from .recorder import Recorder, recordings_dir
 from .sampler import Sampler
 from .sku import SkuSource
 from .solenoids import Solenoids
+from .testmode import TestMode
 from .tile import Tile
 from .updater import Updater
 from .settings import DEFAULT_NAME, ROOT, Settings, picks_dir
@@ -47,6 +48,7 @@ def read_version():
 class Engine:
     def __init__(self):
         self.settings = Settings()
+        self.tests = TestMode(RUN_GAP_S)
         self.recorder = Recorder(self)
         self.history = History(self)
         self.sampler = Sampler(self)
@@ -143,6 +145,7 @@ class Engine:
             "view": {k: cfg[k] for k in ("sweep_s", "history_pct", "echoes", "trigger_kpa")},
             "recording": self.recorder.status(),
             "tile": self.tile.status(),
+            "test": self.tests.status(),
             "disk": {"free_mb": round(disk.free / 1e6), "total_mb": round(disk.total / 1e6),
                      "used_mb": round(disk.used / 1e6), "recordings_mb": round(rec_bytes / 1e6, 1),
                      "recordings_files": rec_files, "kept_picks": kept,

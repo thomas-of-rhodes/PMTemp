@@ -75,6 +75,16 @@ or slower, or drag the chart to move through a pick by hand. The address bar alw
   and download those (a zip with one CSV per pick).
 - *Open a CSV from somewhere else* shows a file from another robot or from `logger2.py` on its own.
 
+### Test Mode
+
+For endurance tests and anything else that isn't real work, press **Test Mode** at the top of the live page. The page goes blue, the
+picks from then on are marked as a test, and PMT-Emperor leaves them out of its totals. It latches, and turns itself off when the run
+ends: 20 minutes without a pick, or another product. Press it again to end it sooner. If no pick comes within an hour, it goes off too.
+
+Pressing it part-way through a run starts a new run there, so the real picks before it still count. A test is one run in History
+however many hourly files it's in, and restarting PMTemp doesn't end it. When it was on is kept in `tests.json`, in the data folder;
+the recordings themselves are the same as any other.
+
 ### Where the SKU comes from
 
 From ROS1 if the robot has it (PP7). Otherwise the Pi asks the robot PC every 5 seconds, at `http://2.2.2.2:8765/api/selectors`

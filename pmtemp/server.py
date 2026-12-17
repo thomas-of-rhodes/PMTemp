@@ -232,6 +232,9 @@ def make_handler(engine):
                 body = self._body()
                 if path == "/api/settings":
                     self._json(public(engine.update_settings(body)))
+                elif path == "/api/test":
+                    engine.tests.switch(bool(body.get("on")))
+                    self._json(engine.tests.status())
                 elif path == "/api/labelling":
                     engine.update_settings({"labelling": body.get("rules")})
                     self._json(self._labelling())

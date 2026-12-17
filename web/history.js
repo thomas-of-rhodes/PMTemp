@@ -355,7 +355,7 @@ function drawTimeline(cv, from, to, near) {
   c.textBaseline = "middle";
   if (day) {
     const spans = day.spans.filter(([a, b]) => b > from && a < to);
-    c.fillStyle = "#b9e0d0";
+    c.fillStyle = testLook ? "#bcd9f3" : "#b9e0d0";
     for (const [a, b] of spans) {
       const x0 = x(Math.max(a, from));
       c.fillRect(x0, 0, Math.max(1.5, x(Math.min(b, to)) - x0), barH);
@@ -423,7 +423,7 @@ function showDetails(r, ready) {
   chip.classList.toggle("hidden", !info);
   if (info) {
     chip.textContent = wordsOf(info);
-    chip.style.background = COLOURS[info.colour].color;
+    chip.style.background = coloursOf(info.test)[info.colour].color;
   }
   channels.forEach((name, i) => {
     const el = document.getElementById(`lx${i}`), c = info ? info.channels.indexOf(name) : -1;
