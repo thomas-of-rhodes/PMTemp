@@ -122,7 +122,7 @@ function drawGrid(g) {
 }
 
 let traceShift = () => 0;      // kPa added to a channel when it is drawn: the live page's "Line up at ambient"
-let traceColor = (c) => COLORS[c % COLORS.length];  // the History page greys out plugged channels
+let traceColor = (c) => COLORS[c % COLORS.length];  // the History page greys out capped channels
 
 // Draw each channel of pts (array of rows) using xFn(t) -> px.
 function drawTraces(g, pts, xFn, alpha, width, xMin, xMax) {

@@ -45,10 +45,11 @@
         <div class="table-wrap"><table id="circuits">
           <thead><tr><th>Circuit</th><th>Treat as</th><th class="num">Weak in past runs</th><th></th></tr></thead><tbody></tbody>
         </table></div>
-        <p class="muted small"><b>Non-critical circuit</b>: known to read badly without causing trouble, such as middle cups that sit on a
-          perforation. Being weak there doesn't count against the pick. <b>Ignored</b>: never counts at all.</p>
+        <p class="muted small"><b>Secondary circuit</b>: known to read badly without causing trouble, such as middle cups that sit on a
+          perforation. Being weak there doesn't count against the pick. <b>Ignored</b>: never counts at all.
+          A <b>capped</b> circuit, one that isn't in use, is found by itself and not counted.</p>
         <div class="lab-fields">
-          <label data-f="stop_pct"><span><i class="dot red"></i>A non-critical circuit still makes a pick red under</span><b><input name="stop_pct" type="number" step="any"> %</b></label>
+          <label data-f="stop_pct"><span><i class="dot red"></i>A secondary circuit still makes a pick red under</span><b><input name="stop_pct" type="number" step="any"> %</b></label>
         </div>
       </section>
 
@@ -62,7 +63,7 @@
           <label data-f="tile.good_red"><span><i class="dot red"></i>Good picks under</span><b><input name="tile.good_red" type="number" step="any"> %</b></label>
           <label data-f="tile.best_amber"><span><i class="dot amber"></i>Run's best vacuum under (blank: off)</span><b><input name="tile.best_amber" type="number" step="any"> kPa</b></label>
           <label data-f="tile.best_red"><span><i class="dot red"></i>Run's best vacuum under (blank: off)</span><b><input name="tile.best_red" type="number" step="any"> kPa</b></label>
-          <label data-f="tile.plugged"><span>A circuit is newly plugged</span>
+          <label data-f="tile.plugged"><span>A circuit is newly capped</span>
             <select name="tile.plugged"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>
           <label data-f="tile.fault"><span>The sensors can't be read</span>
             <select name="tile.fault"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>

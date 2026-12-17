@@ -38,7 +38,7 @@ from .trigger import TriggerDetector
 from .workers import run
 
 NAME_TIME_RE = re.compile(r"(\d{4}-\d\d-\d\d)_(\d\d-\d\d)(?:-(\d\d))?(?!\d)")
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 RUN_GAP_S = 20 * 60       # no picks for this long ends a run
 SPAN_GAP_S = 2.0          # a jump in the rows longer than this is a break in the recording
 SAME_PICK_S = 0.005       # the same pick in two files can differ by a rounding error
@@ -49,7 +49,7 @@ MAX_PICKS_ZIP = 1000
 BEFORE_S, AFTER_S = 0.5, 6.0   # what a pick's own CSV holds around its start
 TILE_BEFORE_S, TILE_STEP_S = 0.3, 0.035
 PICK_META = ["pick_result", "weak_channels", "plugged_channels", "held_kpa", "vacuum_pct", "pick_colour"]
-COLOUR_WORDS = {"g": "green", "a": "amber", "r": "red", "p": "plugged", "n": "not measured"}
+COLOUR_WORDS = {"g": "green", "a": "amber", "r": "red", "p": "capped", "n": "not measured"}
 
 
 def index_path(csv_path):
@@ -65,7 +65,7 @@ def start_from_name(name):
 
 
 class FileIndex:
-    """Row times are base + the row's timestamp column. drops and held are flat arrays with
+    """Row times are base + the row's timestamp column. drops, held and full are flat arrays with
     one value per channel per pick (see picks.py), NaN if not measured."""
 
     def __init__(self, path, base, spans, channels):
@@ -73,7 +73,7 @@ class FileIndex:
         self.base, self.spans, self.channels = base, spans, channels
         self.rows = self.size = 0
         self.picks = array("d")
-        self.drops, self.held = array("f"), array("f")
+        self.drops, self.held, self.full = array("f"), array("f"), array("f")
         self.skus = []             # [(first pick, sku)]
         self.last_sku = None
         self.simulated = "_SIM_" in self.name
@@ -92,13 +92,15 @@ class FileIndex:
         blank = measure.nans(len(self.channels))
         self.drops.extend(blank)
         self.held.extend(blank)
+        self.full.extend(blank)
         self._stretches = None
         return len(self.picks) - 1
 
-    def set_result(self, i, drops, held):
+    def set_result(self, i, drops, held, full):
         n = len(self.channels)
         self.drops[i * n:i * n + n] = array("f", drops)
         self.held[i * n:i * n + n] = array("f", held)
+        self.full[i * n:i * n + n] = array("f", full)
 
     def copy(self, upto=None):
         """A copy that won't change, optionally without anything after a moment in the last span."""
@@ -110,6 +112,7 @@ class FileIndex:
         n = len(self.channels)
         c.rows, c.size, c.last_sku = self.rows, self.size, self.last_sku
         c.picks, c.drops, c.held = self.picks[:k], self.drops[:k * n], self.held[:k * n]
+        c.full = self.full[:k * n]
         c.skus = [s for s in self.skus if s[0] < k]
         return c
 
@@ -148,7 +151,8 @@ class FileIndex:
             return [None if math.isnan(x) else round(x, 2) for x in a]
         data = {"v": INDEX_VERSION, "size": self.size, "base": self.base, "spans": self.spans,
                 "channels": self.channels, "rows": self.rows, "sku": self.last_sku, "skus": self.skus,
-                "picks": list(self.picks), "drops": numbers(self.drops), "held": numbers(self.held)}
+                "picks": list(self.picks), "drops": numbers(self.drops), "held": numbers(self.held),
+                "full": numbers(self.full)}
         tmp = f"{index_path(self.path)}.{uuid.uuid4().hex[:6]}.tmp"
         with open(tmp, "w") as f:
             json.dump(data, f)
@@ -168,7 +172,8 @@ class FileIndex:
             c.rows, c.size, c.last_sku = d["rows"], size, d["sku"]
             c.skus = [tuple(s) for s in d["skus"]]
             c.picks, c.drops, c.held = array("d", d["picks"]), numbers(d["drops"]), numbers(d["held"])
-            return c if len(c.drops) == len(c.held) == len(c.picks) * len(c.channels) else None
+            c.full = numbers(d["full"])
+            return c if len(c.drops) == len(c.held) == len(c.full) == len(c.picks) * len(c.channels) else None
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
@@ -414,9 +419,10 @@ def _read_kept(path):
 
     def numbers(text):
         return [float(x) if x else None for x in text.split()] or [None] * len(channels)
-    colour = next((c for c, word in COLOUR_WORDS.items() if word == row["pick_colour"]), None)
+    words = {"plugged": "p", **{word: c for c, word in COLOUR_WORDS.items()}}     # "plugged": the old word
+    colour = words.get(row["pick_colour"])
     if colour is None:   # kept before there were colours: go by the number of weak channels
-        colour = {"not measured": "n", "all plugged": "p", "all strong": "g", "1 weak": "a", "2 weak": "a"}.get(
+        colour = {"not measured": "n", "all plugged": "p", "all capped": "p", "all strong": "g", "1 weak": "a", "2 weak": "a"}.get(
             row["pick_result"], "r")
     return {"colour": colour, "channels": channels, "sku": row["sku"] or None, "simulated": "_SIM_" in os.path.basename(path),
             "weak": mask(row["weak_channels"]), "plugged": mask(row["plugged_channels"]),
@@ -711,7 +717,7 @@ class History:
             if hit:
                 out[r] = hit
             else:
-                jobs.append((r, (n, drops, r.join(lambda f: (f.held, n)), rule,
+                jobs.append((r, (n, drops, r.join(lambda f: (f.held, n)), r.join(lambda f: (f.full, n)), rule,
                                  labelling.kinds(rule, r.channels))))
         if jobs:
             for (r, _), answer in zip(jobs, run(_classify_all, [args for _, args in jobs])):

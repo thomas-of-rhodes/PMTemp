@@ -6,14 +6,16 @@ SKU can differ from it in any of them. Only the differences are stored:
 
     {"default": {...}, "skus": {"primafruit_kiwi_triplepick": {"amber_pct": 70, "tile": {...}}}}
 
-Every channel is a *critical circuit* unless told otherwise. A *non-critical circuit* is one
+Every channel is a *critical circuit* unless told otherwise. A *secondary circuit* is one
 that's known to read badly without causing trouble, such as the line to the middle cups on a
 triple pick of tomatoes, which often sit on a perforation. Being weak doesn't count against a
 pick there, unless it nearly stops pulling. An *ignored* circuit never counts.
+In the rules a secondary circuit is called "noncritical", the word for it until December 2026.
 """
 import copy
 import json
 
+CAPPED_RULE = 2               # goes up when picks.capped() changes, so that what was labelled by the old one is done again
 KINDS = ("critical", "noncritical", "ignore")
 LEVELS = ("off", "amber", "red")
 
@@ -24,7 +26,7 @@ DEFAULT = {
     "amber_kpa": 55,
     "red_kpa": 28,
     "red_count": 3,           # this many weak channels also make the pick red
-    "stop_pct": 20,           # a non-critical circuit only counts under this (always a %)
+    "stop_pct": 20,           # a secondary circuit only counts under this (always a %)
     "channels": {},           # name -> "noncritical" or "ignore"
     "tile": {
         "window": 50,         # the newest picks of the run that are looked at
@@ -33,7 +35,7 @@ DEFAULT = {
         "good_red": 80,
         "best_amber": None,   # the run's best vacuum, kPa below ambient. None = not checked
         "best_red": None,
-        "plugged": "amber",   # a channel is plugged that wasn't in this SKU's run before
+        "plugged": "amber",   # a channel is capped that wasn't in this SKU's run before
         "fault": "red",       # the sensors can't be read
         "idle_min": 2,        # no picks for this long is idle, which has no colour
     },
@@ -160,4 +162,4 @@ def kinds(rule, channels):
 
 def key(rule):
     """Changes whenever the colour of a pick might."""
-    return json.dumps({k: v for k, v in rule.items() if k != "tile"}, sort_keys=True)
+    return json.dumps({"capped_rule": CAPPED_RULE, **{k: v for k, v in rule.items() if k != "tile"}}, sort_keys=True)

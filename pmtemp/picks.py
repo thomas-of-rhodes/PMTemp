@@ -1,13 +1,15 @@
 """Measures each pick, and labels it by what was measured: how many channels were weak.
 
-For each channel of each pick we keep the pressure it held just before release, and how
-far below ambient that was (the "drop"). The label is worked out later, for a whole run
+For each channel of each pick we keep the pressure it held just before release, how far
+below ambient that was (the "drop"), and how long it took to get to full vacuum. The label is worked out later, for a whole run
 of picks, because what counts as weak depends on the vacuum available at the time: a
 channel is weak if its drop is under a set % of the best in the run (or, if so chosen, under
 a fixed number of kPa). The colour then follows from the rules in labelling.py.
 
-A plugged channel (an ejector with no cups on it) gives the same reading every time,
-which real cups on real product never do. Plugged channels aren't counted.
+A capped channel (an ejector that isn't in use, with its line closed off) goes straight to
+full vacuum, the same every time: real cups have to touch the product first, which takes
+several times as long. Capped channels aren't counted. In the code, the CSVs and the API
+they're called "plugged", the word for it until December 2026.
 """
 import collections
 import math
@@ -20,11 +22,15 @@ MIN_HOLD_S = 0.5           # anything shorter isn't a pick that can be measured
 MAX_HOLD_S = 20.0
 RELEASED_KPA = 5.0         # without solenoid data: "back at ambient" tolerance
 
-PLUG_PICKS = 20            # a plugged channel stays within PLUG_KPA for this many picks in a row
-PLUG_MIN_PICKS = 10        # in a short run, the whole run will do if it has this many
-PLUG_KPA = 1.0
-PLUG_SHORT_KPA = 0.8        # stricter when there are fewer picks to go by
-PLUG_MIN_PCT = 90          # and it pulls about as deep as anything else
+ON_KPA = 5.0               # this far below ambient, the vacuum is on
+FULL = 0.95                # full vacuum: this share of the deepest within FULL_S of that
+FULL_S = 1.0
+CAPPED_MS = 75             # a capped channel is there within this (35-65 ms; with cups it's 90-400)...
+CAPPED_MIN_KPA = 35        # ...with a real vacuum...
+CAPPED_KPA = 1.5           # ...that's as deep every time
+CAPPED_PICKS = 20          # judged over this many picks in a row, or a whole run of at least...
+CAPPED_MIN_PICKS = 10
+CAPPED_ODD = 0.1           # share of them that can be odd
 
 NAN = float("nan")
 
@@ -44,10 +50,11 @@ class PickMeter:
         self.key = None                     # the caller's name for the pick under way
         self.start = 0.0
         self.rows = []
+        self.lead = []                      # what came just before it
         self.released = None                # set by feed() when a pick that counts lets go: its key
 
     def feed(self, t, pressures, vac, key=None):
-        """key: not None when a pick starts at this sample. Returns [(key, (drops, held))]."""
+        """key: not None when a pick starts at this sample. Returns [(key, (drops, held, full))]."""
         done, self.released = [], None
         if key is not None:
             done = self.flush()
@@ -55,7 +62,7 @@ class PickMeter:
             if before and len(before[0]) == len(pressures):
                 self.ambient = [median(c) for c in zip(*before)]
             if self.ambient and len(self.ambient) == len(pressures):
-                self.key, self.start, self.rows = key, t, []
+                self.key, self.start, self.rows, self.lead = key, t, [], list(self.recent)
         if self.key is not None:
             if len(pressures) != len(self.ambient) or t - self.start > MAX_HOLD_S:
                 done += self.flush()
@@ -86,16 +93,59 @@ class PickMeter:
         end = rows[-1][0]
         held = [p for t, p in rows if end - HELD_FROM_S <= t <= end - HELD_TO_S] or [p for _, p in rows[-3:]]
         held = [median(c) for c in zip(*held)]
-        return [(key, ([round(a - h, 2) for a, h in zip(self.ambient, held)], [round(h, 2) for h in held]))]
+        rows = self.lead + rows
+        times = [t for t, _ in rows]
+        full = [time_to_full(times, [p[c] for _, p in rows], a) for c, a in enumerate(self.ambient)]
+        return [(key, ([round(a - h, 2) for a, h in zip(self.ambient, held)], [round(h, 2) for h in held], full))]
 
 
-def classify(n, drops, held, rule, kinds):
-    """Label the picks of one run. drops and held are flat: n channels per pick, NaN if not measured.
+def _falls_to(times, values, i, level):
+    """(when values first falls to level, from i on, and the index after), or (None, None)."""
+    for k in range(max(i, 1), len(values)):
+        if values[k] <= level < values[k - 1]:
+            part = (values[k - 1] - level) / (values[k - 1] - values[k])
+            return times[k - 1] + (times[k] - times[k - 1]) * part, k
+    return None, None
+
+
+def time_to_full(times, values, ambient):
+    """ms from the vacuum coming on to full vacuum, for one channel of one pick. NaN if it didn't come on."""
+    on, i = _falls_to(times, values, 1, ambient - ON_KPA)
+    if on is None:
+        return NAN
+    deepest = min(v for t, v in zip(times[i:], values[i:]) if t <= max(on + FULL_S, times[i]))
+    full, _ = _falls_to(times, values, i, ambient - FULL * (ambient - deepest))
+    return NAN if full is None else round((full - on) * 1000)
+
+
+def capped(drops, full):
+    """The picks (by number) in which one channel was capped. Each has a value per pick, NaN if not measured."""
+    at = [k for k, d in enumerate(drops) if not math.isnan(d)]
+    size = min(CAPPED_PICKS, len(at))
+    if size < CAPPED_MIN_PICKS:
+        return set()
+    odd = int(size * CAPPED_ODD)
+    quick = [full[k] <= CAPPED_MS and drops[k] >= CAPPED_MIN_KPA for k in at]     # NaN is never quick
+    out, count = set(), sum(quick[:size])
+    for j in range(len(at) - size + 1):
+        if j:
+            count += quick[j + size - 1] - quick[j - 1]
+        if count < size - odd:
+            continue
+        depth = sorted(drops[k] for k in at[j:j + size])
+        if depth[-1 - odd] - depth[odd] <= CAPPED_KPA:
+            these = [k for k in range(j, j + size) if quick[k]]
+            out.update(at[these[0]:these[-1] + 1])      # not the odd ones at the ends: it may have just been opened
+    return out
+
+
+def classify(n, drops, held, full, rule, kinds):
+    """Label the picks of one run. drops, held and full are flat: n channels per pick, NaN if not measured.
     rule: see labelling.py. kinds: "critical", "noncritical" or "ignore" for each channel.
 
     Returns best (the best drop, kPa), best_kpa and limit_kpa (as pressures), and for each
-    pick: weak, very (weak) and plugged (bit masks of channels), pct (flat; -1 if not measured),
-    and colour: g(reen), a(mber), r(ed), p (nothing but plugged channels) or n(ot measured)."""
+    pick: weak, very (weak) and plugged (capped) (bit masks of channels), pct (flat; -1 if not measured),
+    and colour: g(reen), a(mber), r(ed), p (nothing but capped channels) or n(ot measured)."""
     picks = len(drops) // n if n else 0
     good = sorted((d for d in drops if not math.isnan(d)), reverse=True)
     out = {"best": None, "best_kpa": None, "limit_kpa": None, "weak": [0] * picks, "very": [0] * picks,
@@ -113,19 +163,8 @@ def classify(n, drops, held, rule, kinds):
         if not math.isnan(d):
             pct[i] = max(0, round(100 * d / best))
     for c in range(n):
-        at = [k for k in range(picks) if pct[k * n + c] >= 0]
-        values = [held[k * n + c] for k in at]
-        size = PLUG_PICKS if len(at) >= PLUG_PICKS else len(at)
-        if size < PLUG_MIN_PICKS:
-            continue
-        spread = PLUG_KPA if size == PLUG_PICKS else PLUG_SHORT_KPA
-        marked = 0   # at[:marked] has been dealt with
-        for j in range(len(at) - size + 1):
-            window = values[j:j + size]
-            if max(window) - min(window) <= spread and pct[at[j] * n + c] >= PLUG_MIN_PCT:
-                for k in at[max(j, marked):j + size]:
-                    out["plugged"][k] |= 1 << c
-                marked = j + size
+        for k in capped(drops[c::n], full[c::n]):
+            out["plugged"][k] |= 1 << c
     for k in range(picks):
         if pct[k * n] < 0:
             continue
@@ -152,7 +191,7 @@ def result(n, weak, plugged, measured):
     if not measured:
         return "not measured"
     if plugged == (1 << n) - 1:
-        return "all plugged"
+        return "all capped"
     count = bin(weak).count("1")
     return f"{count} weak" if count else "all strong"
 

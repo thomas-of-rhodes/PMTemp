@@ -101,14 +101,15 @@ Colours are only what was measured: nothing is inferred about why.
 | Green | all strong |
 | Amber | 1 or 2 weak channels |
 | Red | a channel under 40%, or 3 or more weak |
-| Grey | all plugged, or not measured |
+| Grey | all capped, or not measured |
 
 For each channel of each pick, PMTemp measures how far below ambient it was held, just before release. A channel is **weak**
 if that's under 80% of the best in the run. As it's relative to the run, a poor vacuum supply for a whole run shows as a
 poorer *best vacuum* in the run's heading, not as weak picks. Limits can be in kPa below ambient instead.
 
-A **plugged** channel (an ejector with no cups on it) reads the same on every pick: within 1 kPa over 20 picks, or within
-0.8 kPa over a whole run of 10 to 19. It's drawn grey and not counted. In a run of fewer than 10 picks it can't be told apart.
+A **capped** channel (an ejector that isn't in use, with its line closed off) goes straight to full vacuum: within 75 ms, and
+equally deep, in at least 9 out of 10 of 20 picks in a row (or of a whole run of 10 to 19). Cups have to touch the product first, which
+takes 90 ms or more. It's drawn grey and not counted. In a run of fewer than 10 picks it can't be told apart.
 
 Colours are worked out when you look, so changing a rule recolours old picks too. Kept picks hold on to the label they had.
 
@@ -120,7 +121,7 @@ the rules would do to recent runs before you save. *Copy* and *Paste* carry rule
 Every channel is one of:
 
 - **Critical circuit** (the default): a weak reading counts.
-- **Non-critical circuit**: known to read badly on this SKU without causing trouble, such as a line whose cups often sit on a perforation. It
+- **Secondary circuit**: known to read badly on this SKU without causing trouble, such as a line whose cups often sit on a perforation. It
   only counts if it nearly stops pulling (under 20%).
 - **Ignored**: never counts.
 
@@ -191,7 +192,7 @@ Simulated data has `SIM` in the name.
 | `pick_id` | On the first row of each pick, e.g. `PP18-20261215-150210-350` |
 
 A pick's own CSV is the same, but its `timestamp` counts from the pick's start, and the first row also has `pick_result`, `weak_channels`,
-`plugged_channels`, `held_kpa` and `vacuum_pct`.
+`plugged_channels` (the capped ones), `held_kpa` and `vacuum_pct`.
 
 In `~/pmtemp-data`, recordings are in `recordings/` and kept picks in `picks/`. The `.idx` beside each CSV is rebuilt if
 it's missing. Files from older versions (`continuous_...`, `episode_...`) still show in History.
@@ -241,7 +242,7 @@ The defaults (`0.002421`, `-0.00842`) come from the old `config.yaml`.
 3. Recording scheduler on the web page (since removed: everything is recorded) ✔
 4. "Get Latest Software" button (GitHub through the robot PC, with zip upload as a fallback) ✔
 5. Recording all the time while picking, and the History page ✔
-6. Runs, pick tiles, weak and plugged labels, kept picks ✔
+6. Runs, pick tiles, weak and capped labels, kept picks ✔
 7. SKU from the robot PC on robots without ROS1 ✔
 8. Photos of placements: on trial on PP6
 9. Labelling page, and the fleet TV (PMT-Emperor) ✔

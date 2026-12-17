@@ -17,7 +17,7 @@ RANK = {"green": 0, "amber": 1, "red": 2}
 
 def judge(rule, c, channels, plugged_before=None):
     """The verdict on a run. c: picks.classify() of it. plugged_before: names of the channels
-    that were plugged in this SKU's run before, None if there wasn't one.
+    that were capped in this SKU's run before, None if there wasn't one.
     Returns {"level": None (too few picks) or a colour, "reasons", "window"}."""
     t = rule["tile"]
     counted = [x for x in c["colour"] if x in "gar"][-t["window"]:]
@@ -46,14 +46,14 @@ def judge(rule, c, channels, plugged_before=None):
             now = [p for p, x in zip(c["plugged"], c["colour"]) if x != "n"][-t["window"]:]
             for i, name in enumerate(channels):
                 if kinds[i] != "ignore" and name not in plugged_before and 2 * sum(p >> i & 1 for p in now) > len(now):
-                    why(t["plugged"], f"{name} newly plugged")
+                    why(t["plugged"], f"{name} newly capped")
     reasons.sort(key=lambda r: -RANK[r["level"]])
     return {"level": (reasons[0]["level"] if reasons else "green") if enough else None,
             "reasons": reasons, "window": window}
 
 
 def plugged_names(channels, c):
-    """Channels that were plugged for most of a run."""
+    """Channels that were capped for most of a run."""
     n = len(c["plugged"])
     return [name for i, name in enumerate(channels) if 2 * sum(p >> i & 1 for p in c["plugged"]) > n]
 
@@ -63,7 +63,7 @@ class Tile:
         self.engine = engine
         self.found = None         # the verdict on the newest run
         self.seen = None          # what it was based on
-        self.before = (None, None)   # (start of the newest run, what was plugged in the one before)
+        self.before = (None, None)   # (start of the newest run, what was capped in the one before)
 
     def start(self):
         threading.Thread(target=self._watch, name="tile", daemon=True).start()
@@ -127,7 +127,8 @@ def preview(engine, sku, given):
         for which in (rules, saved):
             rule = labelling.resolve(which, r.sku)
             jobs.append((len(r.channels), r.join(lambda f: (f.drops, len(f.channels))),
-                         r.join(lambda f: (f.held, len(f.channels))), rule, labelling.kinds(rule, r.channels)))
+                         r.join(lambda f: (f.held, len(f.channels))),
+                         r.join(lambda f: (f.full, len(f.channels))), rule, labelling.kinds(rule, r.channels)))
     answers = run(_classify_all, jobs) if jobs else []
     out, weak, seen = [], {}, {}
     plugged = None

@@ -5,7 +5,7 @@
 // A pick's colour follows from the rules on the Labelling page; the words say what was measured.
 const COLOURS = {
   g: { color: "#1a9c5b", text: "Green" }, a: { color: "#e39a00", text: "Amber" }, r: { color: "#c62828", text: "Red" },
-  p: { color: "#8895a3", text: "All plugged" }, n: { color: "#b9c2cc", text: "Not measured" },
+  p: { color: "#8895a3", text: "All capped" }, n: { color: "#b9c2cc", text: "Not measured" },
 };
 // A run in Test Mode: the same, in blue
 const TEST_COLOURS = {
@@ -38,7 +38,7 @@ function wordsOf(item) {
   return n ? `${n} weak` : "All strong";
 }
 const badgeOf = (item) => (item.colour === "n" ? "?" : item.colour === "p" ? "P" : bits(item.weak) || "✓");
-// A non-critical circuit, in the run on show: weak there doesn't count against a pick
+// A secondary circuit, in the run on show: weak there doesn't count against a pick
 function isSpare(name) {
   const s = runSet && runSet.summary, c = s ? s.channels.indexOf(name) : -1;
   return c >= 0 && s.kinds[c] !== "critical";
@@ -182,8 +182,8 @@ function arrange() {
       `${s.picks.toLocaleString()} picks`];
     if (s.picks > 5 && mins > 0.2) words.push(`${((s.picks - 1) / mins).toFixed(1)} a minute`);
     if (s.best_kpa !== null) words.push(`best vacuum ${s.best_kpa} kPa`, `weak above ${s.limit_kpa} kPa`);
-    if (s.plugged_channels.length) words.push(`plugged: ${s.plugged_channels.join(", ")}`);
-    for (const [kind, text] of [["noncritical", "non-critical, not counted"], ["ignore", "ignored"]]) {
+    if (s.plugged_channels.length) words.push(`capped: ${s.plugged_channels.join(", ")}`);
+    for (const [kind, text] of [["noncritical", "secondary, not counted"], ["ignore", "ignored"]]) {
       const names = s.channels.filter((_, i) => s.kinds[i] === kind);
       if (names.length) words.push(`${text}: ${names.join(", ")}`);
     }
@@ -434,7 +434,7 @@ function drawTile(el, item, trace) {
     c.setLineDash([]);
   }
   c.lineJoin = "round";
-  // Plugged channels first, so the real ones are on top
+  // Capped channels first, so the real ones are on top
   const seq = trace.y.map((_, k) => k).sort((a, b) => (item.plugged >> b & 1) - (item.plugged >> a & 1));
   for (const k of seq) {
     const plug = item.plugged >> k & 1;

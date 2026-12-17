@@ -3,7 +3,7 @@
 // what differs from the defaults is stored, so a field is either inherited or its own.
 
 const $ = (sel) => document.querySelector(sel);
-const KIND_WORDS = { critical: "Critical circuit", noncritical: "Non-critical circuit", ignore: "Ignored" };
+const KIND_WORDS = { critical: "Critical circuit", noncritical: "Secondary circuit", ignore: "Ignored" };
 let rules = null, saved = null, skus = {}, channels = [], sku = "", stats = {};
 
 const copyOf = (x) => JSON.parse(JSON.stringify(x));
@@ -107,7 +107,7 @@ function drawCircuits() {
     tr.children[2].textContent = st && st.weak_pct !== null ? `${st.weak_pct}%` : "–";
     if (st && st.suggest && sel.value === "critical") {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "ghost small"; b.textContent = "Usually weak: mark as non-critical?";
+      b.type = "button"; b.className = "ghost small"; b.textContent = "Usually weak: mark as secondary?";
       b.onclick = () => setKind(c, "noncritical");
       tr.children[3].appendChild(b);
     }
