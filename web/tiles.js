@@ -136,7 +136,8 @@ async function fetchRun(t) {
   if (!d.run) return null;
   const n = d.run.channels.length;
   return { kind: "run", summary: d.run, items: d.t.map((at, k) => ({
-    t: at, test: d.run.test, channels: d.run.channels, sku: d.run.sku, weak: d.weak[k], very: d.very[k], plugged: d.plugged[k], open: d.open ? d.open[k] : 0, colour: d.colour[k],
+    t: at, test: d.run.test, channels: d.run.channels, sku: d.run.sku, weak: d.weak[k], very: d.very[k], plugged: d.plugged[k], open: d.open ? d.open[k] : 0,
+    unlatched: d.unlatched ? d.unlatched[k] : 0, colour: d.colour[k],
     pct: d.pct.slice(k * n, k * n + n), held: d.held.slice(k * n, k * n + n), vac: d.vac ? d.vac.slice(k * n, k * n + n) : null })) };
 }
 
@@ -185,6 +186,7 @@ function arrange() {
     if (s.best_vac !== null && s.best_vac !== undefined) words.push(`best vacuum ${Math.round(s.best_vac)}%`, `weak under ${Math.round(s.limit_vac)}%`);
     if (s.plugged_channels.length) words.push(`suspected capped, not counted: ${s.plugged_channels.join(", ")}`);
     if ((s.open_channels || []).length) words.push(`OPEN, not counted (cap it or check its hose): ${s.open_channels.join(", ")}`);
+    if ((s.unlatched_channels || []).length) words.push(`CONSISTENT LATCH FAILURE (check its cup and hose): ${s.unlatched_channels.join(", ")}`);
     const m = s.middle;
     if (m && m.applied && s.kinds[s.channels.indexOf(m.channel)] === "noncritical" && (s.set_kinds || [])[s.channels.indexOf(m.channel)] === "auto")
       words.push(`suspected secondary, not counted: ${m.channel} (middle cups: ${m.why})`);

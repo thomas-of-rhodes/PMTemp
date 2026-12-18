@@ -764,11 +764,14 @@ class History:
             counts[label] = counts.get(label, 0) + 1
         often = [i for i in range(n) if 2 * sum(p >> i & 1 for p in c["plugged"]) > len(r)]
         gaps = [i for i in range(n) if 2 * sum(p >> i & 1 for p in c["open"]) > len(r)]
+        counted = [p for p, x in zip(c["unlatched"], c["colour"]) if x != "n"]
+        unlatched = [i for i in range(n) if len(counted) >= measure.AIR_MIN_PICKS
+                     and sum(p >> i & 1 for p in counted) >= measure.UNLATCHED_SHARE * len(counted)]
         return {"start": r.start, "end": r.last, "sku": r.sku, "picks": len(r), "channels": r.channels,
                 "simulated": r.simulated, "test": r.test is not None, "counts": counts, "colours": {x: c["colour"].count(x) for x in "garpn"},
                 "kinds": c["kinds"], "set_kinds": labelling.kinds(rule, r.channels), "rules": labelling.key(rule),
                 "middle": _middle_words(r.channels, c["middle"]), "plugged_channels": [r.channels[i] for i in often],
-                "open_channels": [r.channels[i] for i in gaps],
+                "open_channels": [r.channels[i] for i in gaps], "unlatched_channels": [r.channels[i] for i in unlatched],
                 "best": c["best"], "best_kpa": c["best_kpa"], "limit_kpa": c["limit_kpa"], "ambient": c["ambient"],
                 "ambients": c["ambients"], "best_vac": c["best_vac"], "limit_vac": c["limit_vac"]}
 
@@ -795,7 +798,8 @@ class History:
         held = [None if h != h else round(h, 1) for h in r.join(lambda f: (f.held, n))]
         vac = [None if d != d else measure.vacuum(d, d + h) for d, h in zip(r.join(lambda f: (f.drops, n)), held)]
         return {"run": self._summary(r, c), "t": list(r.picks()), "weak": c["weak"], "very": c["very"],
-                "plugged": c["plugged"], "open": c["open"], "colour": "".join(c["colour"]), "pct": c["pct"], "held": held, "vac": vac}
+                "plugged": c["plugged"], "open": c["open"], "unlatched": c["unlatched"], "colour": "".join(c["colour"]), "pct": c["pct"],
+                "held": held, "vac": vac}
 
     # -- single picks --
     def _robot(self, path):

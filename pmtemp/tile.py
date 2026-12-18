@@ -9,6 +9,7 @@ import time
 
 from . import labelling
 from .history import _classify_all
+from .picks import AIR_MIN_PICKS, UNLATCHED_SHARE
 from .workers import run
 
 LOOK_S = 4
@@ -54,6 +55,14 @@ def judge(rule, c, channels, plugged_before=None):
         for i, name in enumerate(channels):
             if kinds[i] != "ignore" and 2 * sum(p >> i & 1 for p in now) > len(now):
                 why(t["open"], f"{name} open: cap it or check its hose")
+    if t["latch"] != "off":
+        # Normal bag picks miss on up to about half of 50 in a row; a failed cup or hose on all of them (picks.py)
+        kinds = c["kinds"]
+        now = [p for p, x in zip(c["unlatched"], c["colour"]) if x != "n"][-t["window"]:]
+        if len(now) >= AIR_MIN_PICKS:
+            for i, name in enumerate(channels):
+                if kinds[i] == "critical" and sum(p >> i & 1 for p in now) >= UNLATCHED_SHARE * len(now):
+                    why(t["latch"], f"{name}: consistent latch failure, check its cup and hose")
     reasons.sort(key=lambda r: -RANK[r["level"]])
     return {"level": (reasons[0]["level"] if reasons else "green") if enough else reasons[0]["level"] if reasons else None,
             "reasons": reasons, "window": window}

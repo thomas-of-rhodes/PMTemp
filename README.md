@@ -119,17 +119,20 @@ takes 90 ms or more. It's drawn grey and not counted. In a run of fewer than 10 
 
 An **open** channel is the opposite: an ejector running with nothing on its line, neither capped nor with cups, for example one that
 should have been capped and wasn't. It barely pulls at all (under 20% of the run's best), and equally shallow (within 2 kPa) in 9 out
-of 10 of 20 picks in a row, or of a whole run of at least 5. Cups in the air still get about a third. It's drawn grey and dashed, and
+of 10 of 20 picks in a row, or of a whole run of at least 5. Cups that failed to latch still get about a third. It's drawn grey and dashed, and
 not counted, as otherwise every pick would be red. But it's a fault: it wastes air and can take vacuum from the other channels
 (PP18, December 2026: pressure_3 open, pressure_2 and pressure_4 held 9% and 14% less). So the tile on PMT-Emperor turns amber, and
 says so, until it's capped. A hose come off its cups looks the same.
 
-A cup **in the air** never sealed on the product: it held no deeper than it was just after the vacuum came on (30 to 80 ms
+A cup that **failed to latch** never sealed on the product: it held no deeper than it was just after the vacuum came on (30 to 80 ms
 after the solenoid, before the cups touch), give or take 4 kPa. That's very weak, so the pick is red. Each channel's open-air
-level is the median over the run. On punnets the cups pull about a third of the best in the air, so the red limit catches them
+level is the median over the run. On punnets the cups pull about a third of the best in open air, so the red limit catches them
 anyway. On salad bags they pull about 60%, as the film gives so little seal, and only this catches them (PP10, 2025: one
-channel in the air for a whole session). It needs solenoid data, and an early window that's flat, so it's off on a robot
-without it (PP18) and on channels whose cups touch at once. Secondary channels don't count it.
+channel that failed to latch for a whole session). It needs solenoid data, and an early window that's flat, so it's off on a robot
+without it (PP18) and on channels whose cups touch at once. Secondary channels don't count it. A channel that failed to latch on
+80% of the last 50 picks has a cup or hose fault, a **consistent latch failure**, and the tile turns red and says so. A normal bag session misses on up to about
+half of 50 picks in a row, a low air supply about two thirds, and punnets a fifth at most; the cup off on 10 Nov 2025 missed on all
+of them. The History run words say so too, for a run where it failed on 80% of the picks.
 
 On machines that blow the product off the cups, the pressure goes up to about 150 kPa after release. Ambient isn't taken while
 that's going on.

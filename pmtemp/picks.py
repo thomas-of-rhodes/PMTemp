@@ -14,7 +14,7 @@ they're called "plugged", the word for it until December 2026.
 An open channel is the other way round: an ejector running with nothing on its line, neither
 capped nor with cups, such as one that should have been capped and wasn't. It barely pulls at
 all, and the same every time: under a fifth of the run's best (PP18, December 2026: 7%), where
-cups in the air still get about a third. It isn't counted in the pick's colour either, as
+cups that failed to latch still get about a third. It isn't counted in the pick's colour either, as
 every pick would be red, but unlike a capped one it's a fault: it wastes air, may starve the
 other channels, and looks just like a hose come off its cups.
 """
@@ -42,7 +42,7 @@ CAPPED_MIN_PICKS = 10
 CAPPED_ODD = 0.1           # share of them that can be odd
 OPEN_PCT = 20              # an open channel is under this % of the run's best...
 OPEN_KPA = 2.0             # ...and as shallow every time, over as many picks as for capped...
-OPEN_MIN_PICKS = 5         # ...or a whole run of at least this many: it's unlike anything else (cups in the air get a third)
+OPEN_MIN_PICKS = 5         # ...or a whole run of at least this many: it's unlike anything else (cups that failed to latch get a third)
 
 BUILT_KPA = 35             # touch_ms: this far below ambient is a real vacuum, not cups in open air...
 OPEN_AIR_KPA = 20          # ...which sit about this far below it
@@ -56,6 +56,7 @@ AIR_FLAT_KPA = 5.0         # ...if it's as flat as this. Without solenoid data a
 AIR_KPA = 4.0              # a cup that holds no deeper than its open-air level and this much has no seal
 AIR_MAX_PCT = 85           # an open-air level that's this much of the run's best is the cups touching early, not air
 AIR_MIN_PICKS = 10
+UNLATCHED_SHARE = 0.8     # a channel that failed to latch on this share of picks has failed: its cup or hose
 
 NAN = float("nan")
 
@@ -230,8 +231,8 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
     """Label the picks of one run. drops, held, full, touch and air are flat: n channels per pick, NaN if not measured.
 
     air is how deep each channel was just after the vacuum came on, before its cups touched. A channel that held
-    no deeper than that (give or take AIR_KPA) never sealed: its cups were in the air. That's very weak, however
-    it compares with the best. On punnets the cups pull a third of the best in the air, so the red limit
+    no deeper than that (give or take AIR_KPA) never latched on: its cups never sealed on the product. That's very weak, however
+    it compares with the best. On punnets the cups pull a third of the best in open air, so the red limit
     catches them anyway; on bags they pull 60%, as the film gives so little seal (PP10, 2025).
     rule: see labelling.py. kinds: "auto", "critical", "noncritical" or "ignore" for each channel, as set by a person.
     An "auto" one is critical, unless it's the suspected secondary channel (middle.py), which needs touch and the SKU.
@@ -249,7 +250,7 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
            "best_vac": None, "limit_vac": None, "weak": [0] * picks, "very": [0] * picks,
            "plugged": [0] * picks, "open": [0] * picks, "pct": [-1] * (picks * n), "colour": ["n"] * picks,
            "kinds": ["critical" if k == "auto" else k for k in kinds], "middle": None, "air": [None] * n,
-           "in_air": [0] * picks}
+           "unlatched": [0] * picks}
     if not good:
         return out
     best = max(0.1, good[int(len(good) * 0.05)])   # not the very best, which may be a blip
@@ -297,7 +298,7 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
                 very |= 1 << c
             level = out["air"][c]
             if not spare and level is not None and drops[k * n + c] <= level + AIR_KPA:
-                out["in_air"][k] |= 1 << c
+                out["unlatched"][k] |= 1 << c
                 if not weak >> c & 1:
                     weak |= 1 << c
                     against += 1
