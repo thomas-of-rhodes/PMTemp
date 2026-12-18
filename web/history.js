@@ -428,9 +428,9 @@ function showDetails(r, ready) {
   channels.forEach((name, i) => {
     const el = document.getElementById(`lx${i}`), c = info ? info.channels.indexOf(name) : -1;
     const ok = c >= 0 && measured(info), plug = ok && info.plugged >> c & 1, weak = ok && info.weak >> c & 1;
-    const spare = weak && isSpare(name) && !(info.very >> c & 1);
-    el.className = "verdict" + (weak && !spare ? " weak" : "");
-    el.textContent = !ok ? "" : plug ? "capped" : `${spare ? "weak, secondary: " : weak ? "weak: " : ""}held ${info.held[c]} kPa, ${info.pct[c]}%`;
+    const open = ok && (info.open || 0) >> c & 1, spare = weak && isSpare(name) && !(info.very >> c & 1);
+    el.className = "verdict" + ((weak && !spare) || open ? " weak" : "");
+    el.textContent = !ok ? "" : plug ? "capped" : `${open ? "open, not counted: " : spare ? "weak, secondary: " : weak ? "weak: " : ""}held ${info.held[c]} kPa, ${info.pct[c]}%`;
   });
   $("#tl-day-label").textContent = new Date(pos * 1000)
     .toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -486,7 +486,7 @@ function frame(now) {
     buildLegend();
   }
   const p = currentPick(), info = p === null ? null : pickInfo(p);
-  traceColor = (c) => (info && info.plugged >> info.channels.indexOf(channels[c]) & 1 ? PLUG_GREY : COLORS[c % COLORS.length]);
+  traceColor = (c) => (info && (info.plugged | (info.open || 0)) >> info.channels.indexOf(channels[c]) & 1 ? PLUG_GREY : COLORS[c % COLORS.length]);
   const g = geometry();
   ctx.clearRect(0, 0, g.W, g.H);
   drawGrid(g);

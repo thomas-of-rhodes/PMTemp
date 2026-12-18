@@ -34,8 +34,9 @@ const weakKey = (item) => ("np".includes(item.colour) ? "" : String(Math.min(3, 
 // What was measured, in words: "2 weak"
 function wordsOf(item) {
   if ("np".includes(item.colour)) return COLOURS[item.colour].text;
-  const n = bits(item.weak);
-  return n ? `${n} weak` : "All strong";
+  const n = bits(item.weak), gaps = bits(item.open || 0);
+  const words = item.colour === "r" && !n && gaps ? "Nothing counted" : n ? `${n} weak` : "All strong";
+  return gaps ? `${words}, ${gaps} open` : words;
 }
 const badgeOf = (item) => (item.colour === "n" ? "?" : item.colour === "p" ? "P" : bits(item.weak) || "✓");
 // A secondary circuit, in the run on show: weak there doesn't count against a pick
@@ -47,7 +48,7 @@ const matches = (item, key) => key === "all" || item.colour === key || weakKey(i
 // The worst channel that counts, as % of the run's best vacuum
 function weakest(item) {
   if (!measured(item)) return 1000;
-  const p = item.pct.filter((_, c) => !(item.plugged >> c & 1));
+  const p = item.pct.filter((_, c) => !((item.plugged | (item.open || 0)) >> c & 1));
   return p.length ? Math.min(...p) : 999;
 }
 
@@ -135,7 +136,7 @@ async function fetchRun(t) {
   if (!d.run) return null;
   const n = d.run.channels.length;
   return { kind: "run", summary: d.run, items: d.t.map((at, k) => ({
-    t: at, test: d.run.test, channels: d.run.channels, sku: d.run.sku, weak: d.weak[k], very: d.very[k], plugged: d.plugged[k], colour: d.colour[k],
+    t: at, test: d.run.test, channels: d.run.channels, sku: d.run.sku, weak: d.weak[k], very: d.very[k], plugged: d.plugged[k], open: d.open ? d.open[k] : 0, colour: d.colour[k],
     pct: d.pct.slice(k * n, k * n + n), held: d.held.slice(k * n, k * n + n) })) };
 }
 
@@ -183,6 +184,7 @@ function arrange() {
     if (s.picks > 5 && mins > 0.2) words.push(`${((s.picks - 1) / mins).toFixed(1)} a minute`);
     if (s.best_kpa !== null) words.push(`best vacuum ${s.best_kpa} kPa`, `weak above ${s.limit_kpa} kPa`);
     if (s.plugged_channels.length) words.push(`capped: ${s.plugged_channels.join(", ")}`);
+    if ((s.open_channels || []).length) words.push(`OPEN, not counted (cap it or check its hose): ${s.open_channels.join(", ")}`);
     for (const [kind, text] of [["noncritical", "secondary, not counted"], ["ignore", "ignored"]]) {
       const names = s.channels.filter((_, i) => s.kinds[i] === kind);
       if (names.length) words.push(`${text}: ${names.join(", ")}`);
@@ -434,10 +436,12 @@ function drawTile(el, item, trace) {
     c.setLineDash([]);
   }
   c.lineJoin = "round";
-  // Capped channels first, so the real ones are on top
-  const seq = trace.y.map((_, k) => k).sort((a, b) => (item.plugged >> b & 1) - (item.plugged >> a & 1));
+  // Capped and open channels first, so the real ones are on top. Open ones are dashed
+  const off = item.plugged | (item.open || 0);
+  const seq = trace.y.map((_, k) => k).sort((a, b) => (off >> b & 1) - (off >> a & 1));
   for (const k of seq) {
-    const plug = item.plugged >> k & 1;
+    const plug = off >> k & 1;
+    c.setLineDash((item.open || 0) >> k & 1 ? [4, 3] : []);
     const spare = openSet.kind === "run" && isSpare(item.channels[k]) && !(item.very >> k & 1);
     c.strokeStyle = plug ? PLUG_GREY : spare ? NONCRITICAL : COLORS[k % COLORS.length];
     c.lineWidth = plug ? 1 : item.weak >> k & 1 && !spare ? 2.2 : 1.3;
@@ -445,6 +449,7 @@ function drawTile(el, item, trace) {
     trace.y[k].forEach((p, j) => (j ? c.lineTo(x(trace.x[j]), y(p)) : c.moveTo(x(trace.x[j]), y(p))));
     c.stroke();
   }
+  c.setLineDash([]);
 }
 
 function clickTile(i, e) {

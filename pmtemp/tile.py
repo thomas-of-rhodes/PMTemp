@@ -47,8 +47,15 @@ def judge(rule, c, channels, plugged_before=None):
             for i, name in enumerate(channels):
                 if kinds[i] != "ignore" and name not in plugged_before and 2 * sum(p >> i & 1 for p in now) > len(now):
                     why(t["plugged"], f"{name} newly capped")
+    if t["open"] != "off":
+        # Said as soon as it's found, however few picks: it's a fault to fix, not a matter of how picks went
+        kinds = labelling.kinds(rule, channels)
+        now = [p for p, x in zip(c["open"], c["colour"]) if x != "n"][-t["window"]:]
+        for i, name in enumerate(channels):
+            if kinds[i] != "ignore" and 2 * sum(p >> i & 1 for p in now) > len(now):
+                why(t["open"], f"{name} open: cap it or check its hose")
     reasons.sort(key=lambda r: -RANK[r["level"]])
-    return {"level": (reasons[0]["level"] if reasons else "green") if enough else None,
+    return {"level": (reasons[0]["level"] if reasons else "green") if enough else reasons[0]["level"] if reasons else None,
             "reasons": reasons, "window": window}
 
 

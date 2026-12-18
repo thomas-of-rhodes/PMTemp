@@ -47,7 +47,8 @@
         </table></div>
         <p class="muted small"><b>Secondary circuit</b>: known to read badly without causing trouble, such as middle cups that sit on a
           perforation. Being weak there doesn't count against the pick. <b>Ignored</b>: never counts at all.
-          A <b>capped</b> circuit, one that isn't in use, is found by itself and not counted.</p>
+          A <b>capped</b> circuit, one that isn't in use, is found by itself and not counted. So is an <b>open</b> one: an ejector
+          running with nothing on its line, which barely pulls at all, the same every pick. That one is a fault: cap it, or check its hose.</p>
         <div class="lab-fields">
           <label data-f="stop_pct"><span><i class="dot red"></i>A secondary circuit still makes a pick red under</span><b><input name="stop_pct" type="number" step="any"> %</b></label>
         </div>
@@ -65,6 +66,8 @@
           <label data-f="tile.best_red"><span><i class="dot red"></i>Run's best vacuum under (blank: off)</span><b><input name="tile.best_red" type="number" step="any"> kPa</b></label>
           <label data-f="tile.plugged"><span>A circuit is newly capped</span>
             <select name="tile.plugged"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>
+          <label data-f="tile.open"><span>A circuit is open (not capped, no cups)</span>
+            <select name="tile.open"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>
           <label data-f="tile.fault"><span>The sensors can't be read</span>
             <select name="tile.fault"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>
           <label data-f="tile.idle_min"><span>Idle (no colour) after no picks for</span><b><input name="tile.idle_min" type="number" step="any"> min</b></label>

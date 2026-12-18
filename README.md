@@ -102,6 +102,7 @@ Colours are only what was measured: nothing is inferred about why.
 | Amber | 1 or 2 weak channels |
 | Red | a channel under 40%, or 3 or more weak |
 | Grey | all capped, or not measured |
+| Red | every channel that counts is open (nothing held the product) |
 
 For each channel of each pick, PMTemp measures how far below ambient it was held, just before release. A channel is **weak**
 if that's under 80% of the best in the run. As it's relative to the run, a poor vacuum supply for a whole run shows as a
@@ -110,6 +111,13 @@ poorer *best vacuum* in the run's heading, not as weak picks. Limits can be in k
 A **capped** channel (an ejector that isn't in use, with its line closed off) goes straight to full vacuum: within 75 ms, and
 equally deep, in at least 9 out of 10 of 20 picks in a row (or of a whole run of 10 to 19). Cups have to touch the product first, which
 takes 90 ms or more. It's drawn grey and not counted. In a run of fewer than 10 picks it can't be told apart.
+
+An **open** channel is the opposite: an ejector running with nothing on its line, neither capped nor with cups, for example one that
+should have been capped and wasn't. It barely pulls at all (under 20% of the run's best), and equally shallow (within 2 kPa) in 9 out
+of 10 of 20 picks in a row, or of a whole run of at least 5. Cups in the air still get about a third. It's drawn grey and dashed, and
+not counted, as otherwise every pick would be red. But it's a fault: it wastes air and can take vacuum from the other channels
+(PP18, December 2026: pressure_3 open, pressure_2 and pressure_4 held 9% and 14% less). So the tile on PMT-Emperor turns amber, and
+says so, until it's capped. A hose come off its cups looks the same.
 
 Colours are worked out when you look, so changing a rule recolours old picks too. Kept picks hold on to the label they had.
 
@@ -192,7 +200,7 @@ Simulated data has `SIM` in the name.
 | `pick_id` | On the first row of each pick, e.g. `PP18-20261215-150210-350` |
 
 A pick's own CSV is the same, but its `timestamp` counts from the pick's start, and the first row also has `pick_result`, `weak_channels`,
-`plugged_channels` (the capped ones), `held_kpa` and `vacuum_pct`.
+`plugged_channels` (the capped ones), `held_kpa`, `vacuum_pct`, `pick_colour` and `open_channels`.
 
 In `~/pmtemp-data`, recordings are in `recordings/` and kept picks in `picks/`. The `.idx` beside each CSV is rebuilt if
 it's missing. Files from older versions (`continuous_...`, `episode_...`) still show in History.

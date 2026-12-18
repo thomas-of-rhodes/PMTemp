@@ -10,6 +10,13 @@ A capped channel (an ejector that isn't in use, with its line closed off) goes s
 full vacuum, the same every time: real cups have to touch the product first, which takes
 several times as long. Capped channels aren't counted. In the code, the CSVs and the API
 they're called "plugged", the word for it until December 2026.
+
+An open channel is the other way round: an ejector running with nothing on its line, neither
+capped nor with cups, such as one that should have been capped and wasn't. It barely pulls at
+all, and the same every time: under a fifth of the run's best (PP18, December 2026: 7%), where
+cups in the air still get about a third. It isn't counted in the pick's colour either, as
+every pick would be red, but unlike a capped one it's a fault: it wastes air, may starve the
+other circuits, and looks just like a hose come off its cups.
 """
 import collections
 import math
@@ -31,6 +38,9 @@ CAPPED_KPA = 1.5           # ...that's as deep every time
 CAPPED_PICKS = 20          # judged over this many picks in a row, or a whole run of at least...
 CAPPED_MIN_PICKS = 10
 CAPPED_ODD = 0.1           # share of them that can be odd
+OPEN_PCT = 20              # an open channel is under this % of the run's best...
+OPEN_KPA = 2.0             # ...and as shallow every time, over as many picks as for capped...
+OPEN_MIN_PICKS = 5         # ...or a whole run of at least this many: it's unlike anything else (cups in the air get a third)
 
 NAN = float("nan")
 
@@ -118,25 +128,35 @@ def time_to_full(times, values, ambient):
     return NAN if full is None else round((full - on) * 1000)
 
 
-def capped(drops, full):
-    """The picks (by number) in which one channel was capped. Each has a value per pick, NaN if not measured."""
+def _steady(drops, ok, spread, least=CAPPED_MIN_PICKS):
+    """The picks (by number) in a stretch where nearly every pick is ok and the drop is nearly the same."""
     at = [k for k, d in enumerate(drops) if not math.isnan(d)]
     size = min(CAPPED_PICKS, len(at))
-    if size < CAPPED_MIN_PICKS:
+    if size < least:
         return set()
     odd = int(size * CAPPED_ODD)
-    quick = [full[k] <= CAPPED_MS and drops[k] >= CAPPED_MIN_KPA for k in at]     # NaN is never quick
-    out, count = set(), sum(quick[:size])
+    good = [ok(k) for k in at]
+    out, count = set(), sum(good[:size])
     for j in range(len(at) - size + 1):
         if j:
-            count += quick[j + size - 1] - quick[j - 1]
+            count += good[j + size - 1] - good[j - 1]
         if count < size - odd:
             continue
         depth = sorted(drops[k] for k in at[j:j + size])
-        if depth[-1 - odd] - depth[odd] <= CAPPED_KPA:
-            these = [k for k in range(j, j + size) if quick[k]]
+        if depth[-1 - odd] - depth[odd] <= spread:
+            these = [k for k in range(j, j + size) if good[k]]
             out.update(at[these[0]:these[-1] + 1])      # not the odd ones at the ends: it may have just been opened
     return out
+
+
+def capped(drops, full):
+    """The picks (by number) in which one channel was capped. Each has a value per pick, NaN if not measured."""
+    return _steady(drops, lambda k: full[k] <= CAPPED_MS and drops[k] >= CAPPED_MIN_KPA, CAPPED_KPA)  # NaN is never quick
+
+
+def opened(drops, best):
+    """The picks (by number) in which one channel was open: hardly any vacuum, the same every time."""
+    return _steady(drops, lambda k: drops[k] < best * OPEN_PCT / 100, OPEN_KPA, OPEN_MIN_PICKS)
 
 
 def classify(n, drops, held, full, rule, kinds):
@@ -144,12 +164,13 @@ def classify(n, drops, held, full, rule, kinds):
     rule: see labelling.py. kinds: "critical", "noncritical" or "ignore" for each channel.
 
     Returns best (the best drop, kPa), best_kpa and limit_kpa (as pressures), and for each
-    pick: weak, very (weak) and plugged (capped) (bit masks of channels), pct (flat; -1 if not measured),
-    and colour: g(reen), a(mber), r(ed), p (nothing but capped channels) or n(ot measured)."""
+    pick: weak, very (weak), plugged (capped) and open (bit masks of channels), pct (flat; -1 if not measured),
+    and colour: g(reen), a(mber), r(ed), p (nothing but capped channels) or n(ot measured).
+    A pick with nothing counted but an open channel is red: nothing held it."""
     picks = len(drops) // n if n else 0
     good = sorted((d for d in drops if not math.isnan(d)), reverse=True)
     out = {"best": None, "best_kpa": None, "limit_kpa": None, "weak": [0] * picks, "very": [0] * picks,
-           "plugged": [0] * picks, "pct": [-1] * (picks * n), "colour": ["n"] * picks}
+           "plugged": [0] * picks, "open": [0] * picks, "pct": [-1] * (picks * n), "colour": ["n"] * picks}
     if not good:
         return out
     best = max(0.1, good[int(len(good) * 0.05)])   # not the very best, which may be a blip
@@ -165,12 +186,14 @@ def classify(n, drops, held, full, rule, kinds):
     for c in range(n):
         for k in capped(drops[c::n], full[c::n]):
             out["plugged"][k] |= 1 << c
+        for k in opened(drops[c::n], best):
+            out["open"][k] |= 1 << c
     for k in range(picks):
         if pct[k * n] < 0:
             continue
         weak = very = against = counted = 0
         for c in range(n):
-            if out["plugged"][k] >> c & 1 or kinds[c] == "ignore":
+            if (out["plugged"][k] | out["open"][k]) >> c & 1 or kinds[c] == "ignore":
                 continue
             counted += 1
             value = drops[k * n + c] if fixed else pct[k * n + c]
@@ -181,19 +204,22 @@ def classify(n, drops, held, full, rule, kinds):
             if pct[k * n + c] < rule["stop_pct"] if spare else value < red:
                 very |= 1 << c
         out["weak"][k], out["very"][k] = weak, very
-        out["colour"][k] = ("p" if not counted else "r" if very or against >= rule["red_count"]
+        out["colour"][k] = (("r" if out["open"][k] else "p") if not counted else "r" if very or against >= rule["red_count"]
                             else "a" if against else "g")
     return out
 
 
-def result(n, weak, plugged, measured):
+def result(n, weak, plugged, measured, opened=0):
     """The label in words."""
     if not measured:
         return "not measured"
     if plugged == (1 << n) - 1:
         return "all capped"
-    count = bin(weak).count("1")
-    return f"{count} weak" if count else "all strong"
+    count, gaps = bin(weak).count("1"), bin(opened).count("1")
+    if (plugged | opened) == (1 << n) - 1:
+        return "all open" if gaps == n else "all capped or open"
+    words = f"{count} weak" if count else "all strong"
+    return f"{words}, {gaps} open" if gaps else words
 
 
 def names(channels, mask):

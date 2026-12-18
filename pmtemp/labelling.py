@@ -15,7 +15,7 @@ In the rules a secondary circuit is called "noncritical", the word for it until 
 import copy
 import json
 
-CAPPED_RULE = 2               # goes up when picks.capped() changes, so that what was labelled by the old one is done again
+CAPPED_RULE = 3               # goes up when picks.capped() or picks.opened() changes, so that what was labelled by the old one is done again
 KINDS = ("critical", "noncritical", "ignore")
 LEVELS = ("off", "amber", "red")
 
@@ -36,6 +36,7 @@ DEFAULT = {
         "best_amber": None,   # the run's best vacuum, kPa below ambient. None = not checked
         "best_red": None,
         "plugged": "amber",   # a channel is capped that wasn't in this SKU's run before
+        "open": "amber",      # a channel is open: running with nothing on it (see picks.py)
         "fault": "red",       # the sensors can't be read
         "idle_min": 2,        # no picks for this long is idle, which has no colour
     },
@@ -100,7 +101,7 @@ def _clean_one(given):
             raise ValueError("Bad tile rules")
         out["tile"] = {}
         _numbers(tile, TILE_NUMBERS, out["tile"])
-        for key in ("plugged", "fault"):
+        for key in ("plugged", "open", "fault"):
             if key in tile:
                 if tile[key] not in LEVELS:
                     raise ValueError(f"Choose one of {', '.join(LEVELS)}")
