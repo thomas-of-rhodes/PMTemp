@@ -49,7 +49,9 @@ MAX_TILES = 100
 MAX_PICKS_ZIP = 1000
 BEFORE_S, AFTER_S = 0.5, 6.0   # what a pick's own CSV holds around its start
 TILE_BEFORE_S, TILE_STEP_S = 0.3, 0.035
-PICK_META = ["pick_result", "weak_channels", "plugged_channels", "held_kpa", "vacuum_pct", "pick_colour", "open_channels"]
+# vacuum_pct: % vacuum (0 at ambient, 100 a perfect vacuum). of_best_pct: % of the run's best, which the colour goes by.
+# Until December 2026 vacuum_pct held what of_best_pct does now, and of_best_pct wasn't there (see _read_kept)
+PICK_META = ["pick_result", "weak_channels", "plugged_channels", "held_kpa", "vacuum_pct", "pick_colour", "open_channels", "of_best_pct"]
 COLOUR_WORDS = {"g": "green", "a": "amber", "r": "red", "p": "capped", "n": "not measured"}
 
 
@@ -375,7 +377,8 @@ def pick_csv(parts, info):
             (info["sku"] or "") if first else "", info["robot"] if first else "",
             1 if started else "", info["id"] if first else "",
             *([info["result"], " ".join(info["weak"]), " ".join(info["plugged"]),
-               " ".join(map(str, info["held"])), " ".join(map(str, info["pct"])), info["colour"], " ".join(info["open"])]
+               " ".join(map(str, info["held"])), " ".join(map(str, info["vac"])), info["colour"], " ".join(info["open"]),
+               " ".join(map(str, info["pct"]))]
               if first else [""] * len(PICK_META)),
         ])
     return text.getvalue().encode()
@@ -393,11 +396,12 @@ def _picks_table(infos):
     w = csv.writer(text)
     channels = infos[0]["channels"]
     w.writerow(["pick_id", "human_time", "sku", "result", "colour", "weak_channels", "plugged_channels", "open_channels",
-                *(f"{c}_held_kpa" for c in channels), *(f"{c}_vacuum_pct" for c in channels)])
+                *(f"{c}_held_kpa" for c in channels), *(f"{c}_vacuum_pct" for c in channels),
+                *(f"{c}_of_best_pct" for c in channels)])
     for i in infos:
         w.writerow([i["id"], datetime.fromtimestamp(i["t"]).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3], i["sku"] or "",
                     i["result"], i["colour"], " ".join(i["weak"]), " ".join(i["plugged"]), " ".join(i["open"]),
-                    *i["held"], *i["pct"]])
+                    *i["held"], *i["vac"], *i["pct"]])
     return text.getvalue()
 
 
@@ -436,7 +440,7 @@ def _read_kept(path):
             row["pick_result"], "r")
     return {"colour": colour, "channels": channels, "sku": row["sku"] or None, "simulated": "_SIM_" in os.path.basename(path),
             "weak": mask(row["weak_channels"]), "plugged": mask(row["plugged_channels"]), "open": mask(row["open_channels"]),
-            "held": numbers(row["held_kpa"]), "pct": [-1 if p is None else round(p) for p in numbers(row["vacuum_pct"])]}
+            "held": numbers(row["held_kpa"]), "pct": [-1 if p is None else round(p) for p in numbers(row["of_best_pct" if at["of_best_pct"] is not None else "vacuum_pct"])]}
 
 
 # ---------------------------------------------------------------- putting files together
@@ -823,7 +827,7 @@ class History:
                 break
             left -= j - i
         i += left
-        t, held = f.picks[i], f.held[i * n:i * n + n]
+        t, held, drops = f.picks[i], f.held[i * n:i * n + n], f.drops[i * n:i * n + n]
         measured = c["pct"][k * n] >= 0
         robot = self._robot(f.path)
         name = f"{robot}_{'SIM_' if r.simulated else ''}pick_{pick_id('', t)[1:]}"
@@ -835,6 +839,7 @@ class History:
                 "plugged": measure.names(r.channels, c["plugged"][k]),
                 "open": measure.names(r.channels, c["open"][k]),
                 "held": [round(h, 2) for h in held] if measured else [],
+                "vac": [measure.vacuum(d, d + h) if d == d else -1 for d, h in zip(drops, held)] if measured else [],
                 "pct": c["pct"][k * n:k * n + n] if measured else []}
 
     def _find(self, ts, source):

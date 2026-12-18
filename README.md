@@ -223,7 +223,9 @@ Simulated data has `SIM` in the name.
 | `pick_id` | On the first row of each pick, e.g. `PP18-20261215-150210-350` |
 
 A pick's own CSV is the same, but its `timestamp` counts from the pick's start, and the first row also has `pick_result`, `weak_channels`,
-`plugged_channels` (the capped ones), `held_kpa`, `vacuum_pct`, `pick_colour` and `open_channels`.
+`plugged_channels` (the capped ones), `held_kpa`, `vacuum_pct` (% vacuum: 0 at ambient, 100 a perfect vacuum), `pick_colour`,
+`open_channels` and `of_best_pct` (% of the run's best, which the colour goes by). Picks kept before December 2026 have no
+`of_best_pct`, and their `vacuum_pct` is what `of_best_pct` is now.
 
 In `~/pmtemp-data`, recordings are in `recordings/` and kept picks in `picks/`. The `.idx` beside each CSV is rebuilt if
 it's missing. Files from older versions (`continuous_...`, `episode_...`) still show in History.
