@@ -20,6 +20,8 @@ other channels, and looks just like a hose come off its cups.
 """
 import collections
 import math
+
+from . import middle
 from array import array
 
 AMBIENT_S = 0.3            # ambient is measured over this long before the pick...
@@ -41,6 +43,9 @@ CAPPED_ODD = 0.1           # share of them that can be odd
 OPEN_PCT = 20              # an open channel is under this % of the run's best...
 OPEN_KPA = 2.0             # ...and as shallow every time, over as many picks as for capped...
 OPEN_MIN_PICKS = 5         # ...or a whole run of at least this many: it's unlike anything else (cups in the air get a third)
+
+BUILT_KPA = 35             # touch_ms: this far below ambient is a real vacuum, not cups in open air...
+OPEN_AIR_KPA = 20          # ...which sit about this far below it
 
 NAN = float("nan")
 
@@ -64,7 +69,7 @@ class PickMeter:
         self.released = None                # set by feed() when a pick that counts lets go: its key
 
     def feed(self, t, pressures, vac, key=None):
-        """key: not None when a pick starts at this sample. Returns [(key, (drops, held, full))]."""
+        """key: not None when a pick starts at this sample. Returns [(key, (drops, held, full, touch))]."""
         done, self.released = [], None
         if key is not None:
             done = self.flush()
@@ -106,7 +111,8 @@ class PickMeter:
         rows = self.lead + rows
         times = [t for t, _ in rows]
         full = [time_to_full(times, [p[c] for _, p in rows], a) for c, a in enumerate(self.ambient)]
-        return [(key, ([round(a - h, 2) for a, h in zip(self.ambient, held)], [round(h, 2) for h in held], full))]
+        touch = [touch_ms(times, [p[c] for _, p in rows], a) for c, a in enumerate(self.ambient)]
+        return [(key, ([round(a - h, 2) for a, h in zip(self.ambient, held)], [round(h, 2) for h in held], full, touch))]
 
 
 def _falls_to(times, values, i, level):
@@ -149,6 +155,19 @@ def _steady(drops, ok, spread, least=CAPPED_MIN_PICKS):
     return out
 
 
+def touch_ms(times, values, ambient):
+    """ms from the vacuum coming on to halfway down onto the product, for one channel of one pick: when its cups
+    touched, give or take. NaN if it never built a real vacuum. The same as EmperorLabs' contact time (labs/vacuum.py)."""
+    on, i = _falls_to(times, values, 1, ambient - ON_KPA)
+    if on is None or len(values) - i < 3:
+        return NAN
+    deepest = min(median(values[k:k + 3]) for k in range(i, len(values) - 2))
+    if ambient - deepest < BUILT_KPA:
+        return NAN
+    mid, _ = _falls_to(times, values, i, (deepest + ambient - OPEN_AIR_KPA) / 2)
+    return NAN if mid is None else round((mid - on) * 1000)
+
+
 def capped(drops, full):
     """The picks (by number) in which one channel was capped. Each has a value per pick, NaN if not measured."""
     return _steady(drops, lambda k: full[k] <= CAPPED_MS and drops[k] >= CAPPED_MIN_KPA, CAPPED_KPA)  # NaN is never quick
@@ -159,9 +178,12 @@ def opened(drops, best):
     return _steady(drops, lambda k: drops[k] < best * OPEN_PCT / 100, OPEN_KPA, OPEN_MIN_PICKS)
 
 
-def classify(n, drops, held, full, rule, kinds):
-    """Label the picks of one run. drops, held and full are flat: n channels per pick, NaN if not measured.
-    rule: see labelling.py. kinds: "critical", "noncritical" or "ignore" for each channel.
+def classify(n, drops, held, full, rule, kinds, touch=None, sku=None):
+    """Label the picks of one run. drops, held, full and touch are flat: n channels per pick, NaN if not measured.
+    rule: see labelling.py. kinds: "auto", "critical", "noncritical" or "ignore" for each channel, as set by a person.
+    An "auto" one is critical, unless it's the suspected secondary channel (middle.py), which needs touch and the SKU.
+
+    Also returns kinds as they were applied (critical, noncritical or ignore), and middle: what middle.suspect() made of it.
 
     Returns best (the best drop, kPa), best_kpa and limit_kpa (as pressures), and for each
     pick: weak, very (weak), plugged (capped) and open (bit masks of channels), pct (flat; -1 if not measured),
@@ -170,7 +192,8 @@ def classify(n, drops, held, full, rule, kinds):
     picks = len(drops) // n if n else 0
     good = sorted((d for d in drops if not math.isnan(d)), reverse=True)
     out = {"best": None, "best_kpa": None, "limit_kpa": None, "weak": [0] * picks, "very": [0] * picks,
-           "plugged": [0] * picks, "open": [0] * picks, "pct": [-1] * (picks * n), "colour": ["n"] * picks}
+           "plugged": [0] * picks, "open": [0] * picks, "pct": [-1] * (picks * n), "colour": ["n"] * picks,
+           "kinds": ["critical" if k == "auto" else k for k in kinds], "middle": None}
     if not good:
         return out
     best = max(0.1, good[int(len(good) * 0.05)])   # not the very best, which may be a blip
@@ -188,6 +211,13 @@ def classify(n, drops, held, full, rule, kinds):
             out["plugged"][k] |= 1 << c
         for k in opened(drops[c::n], best):
             out["open"][k] |= 1 << c
+    if touch is not None and len(touch) == len(drops):
+        off = {c for c in range(n) if 2 * sum((p | o) >> c & 1 for p, o in zip(out["plugged"], out["open"])) > picks}
+        m = middle.suspect(sku, n, touch, off)
+        out["middle"] = m
+        if m["applied"] and kinds[m["channel"]] == "auto":
+            out["kinds"][m["channel"]] = "noncritical"
+    kinds = out["kinds"]
     for k in range(picks):
         if pct[k * n] < 0:
             continue

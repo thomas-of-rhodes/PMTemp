@@ -42,14 +42,14 @@ def judge(rule, c, channels, plugged_before=None):
                     why(level, f"best vacuum {c['best']:g} kPa, limit {limit:g}")
                     break
         if t["plugged"] != "off" and plugged_before is not None:
-            kinds = labelling.kinds(rule, channels)
+            kinds = c["kinds"]
             now = [p for p, x in zip(c["plugged"], c["colour"]) if x != "n"][-t["window"]:]
             for i, name in enumerate(channels):
                 if kinds[i] != "ignore" and name not in plugged_before and 2 * sum(p >> i & 1 for p in now) > len(now):
                     why(t["plugged"], f"{name} newly capped")
     if t["open"] != "off":
         # Said as soon as it's found, however few picks: it's a fault to fix, not a matter of how picks went
-        kinds = labelling.kinds(rule, channels)
+        kinds = c["kinds"]
         now = [p for p, x in zip(c["open"], c["colour"]) if x != "n"][-t["window"]:]
         for i, name in enumerate(channels):
             if kinds[i] != "ignore" and 2 * sum(p >> i & 1 for p in now) > len(now):
@@ -135,7 +135,8 @@ def preview(engine, sku, given):
             rule = labelling.resolve(which, r.sku)
             jobs.append((len(r.channels), r.join(lambda f: (f.drops, len(f.channels))),
                          r.join(lambda f: (f.held, len(f.channels))),
-                         r.join(lambda f: (f.full, len(f.channels))), rule, labelling.kinds(rule, r.channels)))
+                         r.join(lambda f: (f.full, len(f.channels))), rule, labelling.kinds(rule, r.channels),
+                         r.join(lambda f: (f.touch, len(f.channels))), r.sku))
     answers = run(_classify_all, jobs) if jobs else []
     out, weak, seen = [], {}, {}
     plugged = None

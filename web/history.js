@@ -486,7 +486,10 @@ function frame(now) {
     buildLegend();
   }
   const p = currentPick(), info = p === null ? null : pickInfo(p);
-  traceColor = (c) => (info && (info.plugged | (info.open || 0)) >> info.channels.indexOf(channels[c]) & 1 ? PLUG_GREY : COLORS[c % COLORS.length]);
+  const bit = (mask, c) => info && (mask || 0) >> info.channels.indexOf(channels[c]) & 1;
+  traceColor = (c) => (bit(info && (info.plugged | (info.open || 0)), c) ? PLUG_GREY : COLORS[c % COLORS.length]);
+  // A secondary channel's trace is dashed: its vacuum can be seen going, and that it's expected
+  traceDash = (c) => (bit(info && info.open, c) ? OPEN_DASH : info && isSpare(channels[c]) ? SECONDARY_DASH : null);
   const g = geometry();
   ctx.clearRect(0, 0, g.W, g.H);
   drawGrid(g);

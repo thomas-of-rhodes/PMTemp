@@ -123,6 +123,8 @@ function drawGrid(g) {
 
 let traceShift = () => 0;      // kPa added to a channel when it is drawn: the live page's "Line up at ambient"
 let traceColor = (c) => COLORS[c % COLORS.length];  // the History page greys out capped channels
+let traceDash = () => null;    // or [dash, gap]: the History page draws secondary and open channels dashed, as expected losses
+const SECONDARY_DASH = [7, 5], OPEN_DASH = [2, 4];
 
 // Draw each channel of pts (array of rows) using xFn(t) -> px.
 function drawTraces(g, pts, xFn, alpha, width, xMin, xMax) {
@@ -138,6 +140,8 @@ function drawTraces(g, pts, xFn, alpha, width, xMin, xMax) {
     ctx.rect(xMin, L.top - 2, xMax - xMin, L.h + 4);
     ctx.clip();
     ctx.strokeStyle = traceColor(c);
+    const dash = traceDash(c);
+    if (dash) { ctx.setLineDash(dash); ctx.lineWidth = width * 0.75; ctx.globalAlpha = alpha * 0.8; }
     ctx.beginPath();
     for (let i = 0; i < pts.length; i++) {
       const x = xFn(pts[i][0]), y = yOf(L, pts[i][1 + c] + shift);

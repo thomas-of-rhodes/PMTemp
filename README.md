@@ -128,12 +128,17 @@ the rules would do to recent runs before you save. *Copy* and *Paste* carry rule
 
 Every channel is one of:
 
-- **Critical channel** (the default): a weak reading counts.
+- **Automatic** (the default): critical, unless it's the **suspected secondary channel**. On a triple pick, the middle cups touch the
+  product 5 to 20 ms after the punnets' cups, wherever the hoses were put on. PMTemp finds that channel for each run by itself
+  (`pmtemp/middle.py`, from EmperorLabs' Middle cups finder) and treats it as secondary. It goes by when channels touch, never by how
+  weak they are, so holes reaching a punnet's cups are still caught. Only when the SKU's name says triple pick, 4 channels are in use,
+  and it's clear. History draws its trace dashed and names it; EmperorLive says so on the tile.
+- **Critical channel**: a weak reading counts, whatever the suspected secondary channel is.
 - **Secondary channel**: known to read badly on this SKU without causing trouble, such as a line whose cups often sit on a perforation. It
   only counts if it nearly stops pulling (under 20%).
 - **Ignored**: never counts.
 
-Set these per SKU. They belong to the hose, not the cups: if hoses are swapped on the gripper, check them again.
+Set these per SKU if Automatic isn't right. They belong to the hose, not the cups: if hoses are swapped on the gripper, check them again.
 
 The same page sets when this robot's tile on [PMT-Emperor](https://github.com/LeapAutomation/pmt-emperor), the fleet TV, turns amber or red. By default
 that's under 90% and under 80% green over the last 50 picks. Emperor reads the verdict from here and copies the recordings (`/api/files`).

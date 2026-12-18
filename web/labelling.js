@@ -3,7 +3,7 @@
 // what differs from the defaults is stored, so a field is either inherited or its own.
 
 const $ = (sel) => document.querySelector(sel);
-const KIND_WORDS = { critical: "Critical channel", noncritical: "Secondary channel", ignore: "Ignored" };
+const KIND_WORDS = { auto: "Automatic", critical: "Critical channel", noncritical: "Secondary channel", ignore: "Ignored" };
 let rules = null, saved = null, skus = {}, channels = [], sku = "", stats = {};
 
 const copyOf = (x) => JSON.parse(JSON.stringify(x));
@@ -42,12 +42,12 @@ function tidy() {    // no empty leftovers, so that an unchanged SKU counts as h
   }
 }
 // Channel names may hold anything, so they don't go through write()
-const kindOf = (c) => (sku && rules.skus[sku] && rules.skus[sku].channels && rules.skus[sku].channels[c]) || rules.default.channels[c] || "critical";
+const kindOf = (c) => (sku && rules.skus[sku] && rules.skus[sku].channels && rules.skus[sku].channels[c]) || rules.default.channels[c] || "auto";
 function setKind(c, kind) {
   if (sku && !rules.skus[sku]) rules.skus[sku] = {};
   const o = sku ? rules.skus[sku] : rules.default;
   o.channels = o.channels || {};
-  if (kind === (sku ? rules.default.channels[c] || "critical" : "critical")) delete o.channels[c]; else o.channels[c] = kind;
+  if (kind === (sku ? rules.default.channels[c] || "auto" : "auto")) delete o.channels[c]; else o.channels[c] = kind;
   tidy();
   changed();
 }
@@ -105,7 +105,7 @@ function drawCircuits() {
     sel.setAttribute("aria-label", `Treat ${c} as`);
     sel.onchange = () => setKind(c, sel.value);
     tr.children[2].textContent = st && st.weak_pct !== null ? `${st.weak_pct}%` : "–";
-    if (st && st.suggest && sel.value === "critical") {
+    if (st && st.suggest && (sel.value === "critical" || sel.value === "auto")) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "ghost small"; b.textContent = "Usually weak: mark as secondary?";
       b.onclick = () => setKind(c, "noncritical");

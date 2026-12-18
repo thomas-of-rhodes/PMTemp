@@ -185,8 +185,12 @@ function arrange() {
     if (s.best_kpa !== null) words.push(`best vacuum ${s.best_kpa} kPa`, `weak above ${s.limit_kpa} kPa`);
     if (s.plugged_channels.length) words.push(`capped: ${s.plugged_channels.join(", ")}`);
     if ((s.open_channels || []).length) words.push(`OPEN, not counted (cap it or check its hose): ${s.open_channels.join(", ")}`);
+    const m = s.middle;
+    if (m && m.applied && s.kinds[s.channels.indexOf(m.channel)] === "noncritical" && (s.set_kinds || [])[s.channels.indexOf(m.channel)] === "auto")
+      words.push(`suspected secondary, not counted: ${m.channel} (middle cups: ${m.why})`);
+    else if (m && !m.applied) words.push(`${m.channel} may be the middle cups (${m.why})`);
     for (const [kind, text] of [["noncritical", "secondary, not counted"], ["ignore", "ignored"]]) {
-      const names = s.channels.filter((_, i) => s.kinds[i] === kind);
+      const names = s.channels.filter((c, i) => s.kinds[i] === kind && !(m && m.applied && c === m.channel && (s.set_kinds || [])[i] === "auto"));
       if (names.length) words.push(`${text}: ${names.join(", ")}`);
     }
     $("#tiles-info").textContent = words.join(" · ");

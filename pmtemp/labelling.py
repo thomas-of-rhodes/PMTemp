@@ -6,7 +6,8 @@ SKU can differ from it in any of them. Only the differences are stored:
 
     {"default": {...}, "skus": {"primafruit_kiwi_triplepick": {"amber_pct": 70, "tile": {...}}}}
 
-Every channel is a *critical channel* unless told otherwise. A *secondary channel* is one
+Every channel is *automatic* unless told otherwise: critical, unless it's the suspected secondary channel, the middle
+cups of a triple pick, found by middle.py. Otherwise it's set as a *critical channel*. A *secondary channel* is one
 that's known to read badly without causing trouble, such as the line to the middle cups on a
 triple pick of tomatoes, which often sit on a perforation. Being weak doesn't count against a
 pick there, unless it nearly stops pulling. An *ignored* channel never counts.
@@ -15,8 +16,8 @@ In the rules a secondary channel is called "noncritical", the word for it until 
 import copy
 import json
 
-CAPPED_RULE = 3               # goes up when picks.capped() or picks.opened() changes, so that what was labelled by the old one is done again
-KINDS = ("critical", "noncritical", "ignore")
+CAPPED_RULE = 4               # goes up when picks.capped() or picks.opened() changes, so that what was labelled by the old one is done again
+KINDS = ("auto", "critical", "noncritical", "ignore")
 LEVELS = ("off", "amber", "red")
 
 DEFAULT = {
@@ -138,7 +139,7 @@ def clean(given):
     if not isinstance(given, dict) or not isinstance(given.get("skus") or {}, dict):
         raise ValueError("Bad labelling rules")
     default = _merge(DEFAULT, _clean_one(given.get("default") or {}))
-    default["channels"] = {c: k for c, k in default["channels"].items() if k != "critical"}
+    default["channels"] = {c: k for c, k in default["channels"].items() if k != "auto"}
     _check(default, "All SKUs")
     skus = {}
     for sku, rule in (given.get("skus") or {}).items():
@@ -158,7 +159,7 @@ def resolve(rules, sku):
 
 
 def kinds(rule, channels):
-    return [rule["channels"].get(c, "critical") for c in channels]
+    return [rule["channels"].get(c, "auto") for c in channels]
 
 
 def key(rule):
