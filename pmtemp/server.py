@@ -9,7 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import files, tile
+from . import files, states, tile
 from .recorder import safe_path
 from .settings import FILE_RE, ROOT, public, replay_dir
 
@@ -145,7 +145,7 @@ def make_handler(engine):
             names = {c: None for r in runs[-50:] for c in r.channels}
             names.update({c["name"]: None for c in engine.sampler.channels})
             return {"rules": engine.settings.get()["labelling"], "skus": skus, "channels": list(names),
-                    "pikpak": engine.settings.get()["pikpak_name"]}
+                    "pikpak": engine.settings.get()["pikpak_name"], "fixed": states.fixed(), "undetected": states.undetected()}
 
         # -- routes --
         def do_GET(self):

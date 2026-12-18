@@ -182,6 +182,15 @@ function take(d) {
   rules = d.rules; saved = copyOf(rules); skus = d.skus; channels = d.channels;
   $("#pikpak").textContent = d.pikpak;
   document.title = `PMTemp · ${d.pikpak} · Labelling`;
+  for (const [id, list] of [["#fixed-list", d.fixed], ["#undetected-list", d.undetected]]) {
+    const box = $(id);
+    box.innerHTML = "";
+    for (const s of list || []) {
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = s.name; dd.textContent = s.rule;
+      box.append(dt, dd);
+    }
+  }
 }
 $("#rules").onsubmit = async (e) => {
   e.preventDefault();

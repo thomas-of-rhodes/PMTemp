@@ -174,6 +174,42 @@ function openTiles(set) {
   dirty = true;
 }
 
+const LABELLING_URL = "/labelling#fixed";
+
+// What was measured on each channel in this run, so that a pick's colour can be followed back to numbers
+function drawMeasured(s) {
+  const box = $("#run-measured");
+  box.innerHTML = "";
+  if (!s || !s.ambients) return;
+  const n = s.channels.length, fmt = (x, unit) => (x === null || x === undefined ? "–" : `${Math.round(x * 10) / 10}${unit}`);
+  const weak = Array(n).fill(0), unlatched = Array(n).fill(0);
+  for (const i of openSet.items) for (let c = 0; c < n; c++) {
+    weak[c] += i.weak >> c & 1;
+    unlatched[c] += (i.unlatched || 0) >> c & 1;
+  }
+  const rows = [["Channel", "Ambient", "Open-air level", "Failed to latch at or under", "Weak picks", "Failed to latch"]];
+  s.channels.forEach((name, c) => rows.push([name, fmt(s.ambients[c], " kPa"), fmt((s.air_vac || [])[c], "% vacuum"),
+    fmt((s.latch_vac || [])[c], "% vacuum"), weak[c].toLocaleString(), unlatched[c].toLocaleString()]));
+  const t = document.createElement("table");
+  t.className = "measured";
+  rows.forEach((r, k) => {
+    const tr = t.insertRow();
+    r.forEach((x) => { const td = document.createElement(k ? "td" : "th"); td.textContent = x; tr.append(td); });
+  });
+  const d = document.createElement("details"), sum = document.createElement("summary");
+  sum.textContent = "Measured in this run";
+  const note = document.createElement("p");
+  note.className = "muted small";
+  note.textContent = `Best vacuum ${fmt(s.best_vac, "%")}, weak under ${fmt(s.limit_vac, "%")}. The open-air level is how deep the cups pull ` +
+    "before they touch anything; a channel holding no deeper than the next column failed to latch. – : not measured " +
+    "(too few picks, no solenoid data, or cups that touch at once). How each is worked out: ";
+  const a = document.createElement("a");
+  a.href = LABELLING_URL; a.textContent = "the Labelling page"; a.target = "_blank";
+  note.append(a, ".");
+  d.append(sum, t, note);
+  box.append(d);
+}
+
 function arrange() {
   const s = openSet.summary, colours = coloursOf(s && s.test);
   if (lookLikeTest(!!(s && s.test)) && channels.length) { buildLegend(); dirty = true; }
@@ -197,6 +233,7 @@ function arrange() {
     }
     $("#tiles-info").textContent = words.join(" · ");
   } else $("#tiles-info").textContent = "Each has a CSV of its own, which clean-up never deletes.";
+  drawMeasured(s);
   $("#run-zip").classList.toggle("hidden", !s);
   if (s) $("#run-zip").href = `/api/history/run.zip?t=${s.start}${srcParam}`;
 

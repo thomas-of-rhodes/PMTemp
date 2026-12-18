@@ -773,7 +773,11 @@ class History:
                 "middle": _middle_words(r.channels, c["middle"]), "plugged_channels": [r.channels[i] for i in often],
                 "open_channels": [r.channels[i] for i in gaps], "unlatched_channels": [r.channels[i] for i in unlatched],
                 "best": c["best"], "best_kpa": c["best_kpa"], "limit_kpa": c["limit_kpa"], "ambient": c["ambient"],
-                "ambients": c["ambients"], "best_vac": c["best_vac"], "limit_vac": c["limit_vac"]}
+                "ambients": c["ambients"], "best_vac": c["best_vac"], "limit_vac": c["limit_vac"],
+                # what each channel's own levels were in this run, as % vacuum: below the second, it failed to latch
+                "air_vac": [None if a is None or b is None else measure.vacuum(a, b) for a, b in zip(c["air"], c["ambients"])],
+                "latch_vac": [None if a is None or b is None else measure.vacuum(a + measure.AIR_KPA, b)
+                              for a, b in zip(c["air"], c["ambients"])]}
 
     def runs(self, source=None):
         runs, waiting = self._runs(source)
