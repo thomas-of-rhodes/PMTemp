@@ -430,7 +430,7 @@ function showDetails(r, ready) {
     const ok = c >= 0 && measured(info), plug = ok && info.plugged >> c & 1, weak = ok && info.weak >> c & 1;
     const open = ok && (info.open || 0) >> c & 1, spare = weak && isSpare(name) && !(info.very >> c & 1);
     el.className = "verdict" + ((weak && !spare) || open ? " weak" : "");
-    el.textContent = !ok ? "" : plug ? "capped" : `${open ? "open, not counted: " : spare ? "weak, secondary: " : weak ? "weak: " : ""}held ${info.held[c]} kPa, ${info.pct[c]}%`;
+    el.textContent = !ok ? "" : plug ? `suspected capped, not counted: held ${info.held[c]} kPa` : `${open ? "open, not counted: " : spare ? "weak, secondary: " : weak ? "weak: " : ""}held ${info.held[c]} kPa, ${info.pct[c]}%`;
   });
   $("#tl-day-label").textContent = new Date(pos * 1000)
     .toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -487,9 +487,9 @@ function frame(now) {
   }
   const p = currentPick(), info = p === null ? null : pickInfo(p);
   const bit = (mask, c) => info && (mask || 0) >> info.channels.indexOf(channels[c]) & 1;
-  traceColor = (c) => (bit(info && (info.plugged | (info.open || 0)), c) ? PLUG_GREY : COLORS[c % COLORS.length]);
+  traceColor = (c) => (bit(info && (info.open || 0), c) ? PLUG_GREY : COLORS[c % COLORS.length]);
   // A secondary channel's trace is dashed: its vacuum can be seen going, and that it's expected
-  traceDash = (c) => (bit(info && info.open, c) ? OPEN_DASH : info && isSpare(channels[c]) ? SECONDARY_DASH : null);
+  traceDash = (c) => (bit(info && info.open, c) ? OPEN_DASH : info && (isSpare(channels[c]) || bit(info.plugged, c)) ? SECONDARY_DASH : null);   // capped too: it's inferred
   const g = geometry();
   ctx.clearRect(0, 0, g.W, g.H);
   drawGrid(g);

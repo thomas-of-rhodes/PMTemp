@@ -183,7 +183,7 @@ function arrange() {
       `${s.picks.toLocaleString()} picks`];
     if (s.picks > 5 && mins > 0.2) words.push(`${((s.picks - 1) / mins).toFixed(1)} a minute`);
     if (s.best_kpa !== null) words.push(`best vacuum ${s.best_kpa} kPa`, `weak above ${s.limit_kpa} kPa`);
-    if (s.plugged_channels.length) words.push(`capped: ${s.plugged_channels.join(", ")}`);
+    if (s.plugged_channels.length) words.push(`suspected capped, not counted: ${s.plugged_channels.join(", ")}`);
     if ((s.open_channels || []).length) words.push(`OPEN, not counted (cap it or check its hose): ${s.open_channels.join(", ")}`);
     const m = s.middle;
     if (m && m.applied && s.kinds[s.channels.indexOf(m.channel)] === "noncritical" && (s.set_kinds || [])[s.channels.indexOf(m.channel)] === "auto")
@@ -444,9 +444,9 @@ function drawTile(el, item, trace) {
   const off = item.plugged | (item.open || 0);
   const seq = trace.y.map((_, k) => k).sort((a, b) => (off >> b & 1) - (off >> a & 1));
   for (const k of seq) {
-    const plug = off >> k & 1;
-    c.setLineDash((item.open || 0) >> k & 1 ? [4, 3] : []);
-    const spare = openSet.kind === "run" && isSpare(item.channels[k]) && !(item.very >> k & 1);
+    const plug = (item.open || 0) >> k & 1, capped = item.plugged >> k & 1;
+    c.setLineDash(plug ? [4, 3] : []);
+    const spare = capped || openSet.kind === "run" && isSpare(item.channels[k]) && !(item.very >> k & 1);
     c.strokeStyle = plug ? PLUG_GREY : spare ? NONCRITICAL : COLORS[k % COLORS.length];
     c.lineWidth = plug ? 1 : item.weak >> k & 1 && !spare ? 2.2 : 1.3;
     c.beginPath();
