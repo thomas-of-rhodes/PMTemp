@@ -404,15 +404,23 @@ function buildLegend() {
     const d = document.createElement("div");
     d.className = "item";
     d.innerHTML = `<span class="sw" style="background:${COLORS[i % COLORS.length]}"></span>
-      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">kPa</span>
+      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">vacuum</span>
       <span class="verdict" id="lx${i}"></span>`;
     d.querySelector(".name").textContent = name;
     el.appendChild(d);
   });
 }
 
+// % vacuum needs each channel's ambient: the run's, from its picks
+function ambientOf(name) {
+  const s = runSet && runSet.summary, c = s && s.ambients ? s.channels.indexOf(name) : -1;
+  return c >= 0 ? s.ambients[c] : null;
+}
+axisAmbient = () => (runSet && runSet.summary && runSet.summary.ambient) || null;
+const vacuumOf = (info, c) => (info.vac && info.vac[c] !== null && info.vac[c] !== undefined ? `${Math.round(info.vac[c])}% vacuum` : "–");
+
 function showDetails(r, ready) {
-  channels.forEach((_, i) => { document.getElementById(`lv${i}`).textContent = r ? r[1 + i].toFixed(1) : "–"; });
+  channels.forEach((name, i) => { document.getElementById(`lv${i}`).textContent = r ? fmtVacuum(r[1 + i], ambientOf(name)) : "–"; });
   $("#clock-time").textContent = `${fmtStamp(pos)}.${Math.floor((pos % 1) * 10)}`;
   const p = currentPick(), list = pickList();
   const inDay = day ? list.slice(lower(list, day.from), lower(list, day.to)) : [];
@@ -430,7 +438,7 @@ function showDetails(r, ready) {
     const ok = c >= 0 && measured(info), plug = ok && info.plugged >> c & 1, weak = ok && info.weak >> c & 1;
     const open = ok && (info.open || 0) >> c & 1, spare = weak && isSpare(name) && !(info.very >> c & 1);
     el.className = "verdict" + ((weak && !spare) || open ? " weak" : "");
-    el.textContent = !ok ? "" : plug ? `suspected capped, not counted: held ${info.held[c]} kPa` : `${open ? "open, not counted: " : spare ? "weak, secondary: " : weak ? "weak: " : ""}held ${info.held[c]} kPa, ${info.pct[c]}%`;
+    el.textContent = !ok ? "" : plug ? `suspected capped, not counted: held ${vacuumOf(info, c)}` : `${open ? "open, not counted: " : spare ? "weak, secondary: " : weak ? "weak: " : ""}held ${vacuumOf(info, c)}, ${info.pct[c]}% of best`;
   });
   $("#tl-day-label").textContent = new Date(pos * 1000)
     .toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });

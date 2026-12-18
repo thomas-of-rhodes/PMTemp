@@ -21,11 +21,11 @@ KINDS = ("auto", "critical", "noncritical", "ignore")
 LEVELS = ("off", "amber", "red")
 
 DEFAULT = {
-    "unit": "pct",            # limits are a % of the run's best vacuum, or "kpa" below ambient
+    "unit": "pct",            # limits are a % of the run's best vacuum, or "vac": a fixed % vacuum
     "amber_pct": 80,          # a channel under this is weak
     "red_pct": 40,            # a channel under this is very weak, which makes the pick red
-    "amber_kpa": 55,
-    "red_kpa": 28,
+    "amber_vac": 50,          # % vacuum: how far from ambient (0%) to a perfect vacuum (100%)
+    "red_vac": 25,
     "red_count": 3,           # this many weak channels also make the pick red
     "stop_pct": 20,           # a secondary channel only counts under this (always a %)
     "channels": {},           # name -> "noncritical" or "ignore"
@@ -34,7 +34,7 @@ DEFAULT = {
         "min_picks": 20,      # no verdict before this many
         "good_amber": 90,     # % of those picks that are green
         "good_red": 80,
-        "best_amber": None,   # the run's best vacuum, kPa below ambient. None = not checked
+        "best_amber": None,   # the run's best vacuum, % vacuum. None = not checked
         "best_red": None,
         "plugged": "amber",   # a channel is capped that wasn't in this SKU's run before
         "open": "red",        # a channel is open: running with nothing on it (see picks.py)
@@ -45,7 +45,7 @@ DEFAULT = {
 # name: (lowest, highest, whole number, may be blank)
 NUMBERS = {
     "amber_pct": (1, 100, False, False), "red_pct": (0, 100, False, False),
-    "amber_kpa": (1, 100, False, False), "red_kpa": (0, 100, False, False),
+    "amber_vac": (1, 100, False, False), "red_vac": (0, 100, False, False),
     "red_count": (1, 10, True, False), "stop_pct": (0, 100, False, False),
 }
 TILE_NUMBERS = {
@@ -55,11 +55,11 @@ TILE_NUMBERS = {
     "idle_min": (0.5, 120, False, False),
 }
 WORDS = {
-    "amber_pct": "Amber limit (%)", "red_pct": "Red limit (%)", "amber_kpa": "Amber limit (kPa)",
-    "red_kpa": "Red limit (kPa)", "red_count": "Weak channels that make a pick red",
+    "amber_pct": "Amber limit (%)", "red_pct": "Red limit (%)", "amber_vac": "Amber limit (% vacuum)",
+    "red_vac": "Red limit (% vacuum)", "red_count": "Weak channels that make a pick red",
     "stop_pct": "Nearly stopped pulling (%)", "window": "Picks looked at", "min_picks": "Picks before a verdict",
     "good_amber": "Good picks, amber (%)", "good_red": "Good picks, red (%)",
-    "best_amber": "Best vacuum, amber (kPa)", "best_red": "Best vacuum, red (kPa)", "idle_min": "Idle after (min)",
+    "best_amber": "Best vacuum, amber (% vacuum)", "best_red": "Best vacuum, red (% vacuum)", "idle_min": "Idle after (min)",
 }
 MAX_SKUS = 500
 
@@ -87,9 +87,10 @@ def _clean_one(given):
         raise ValueError("Bad labelling rules")
     out = {}
     if "unit" in given:
-        if given["unit"] not in ("pct", "kpa"):
-            raise ValueError("Limits are either % or kPa")
-        out["unit"] = given["unit"]
+        unit = "vac" if given["unit"] == "kpa" else given["unit"]   # kPa below ambient until December 2026: unused
+        if unit not in ("pct", "vac"):
+            raise ValueError("Limits are either % of the best or % vacuum")
+        out["unit"] = unit
     _numbers(given, NUMBERS, out)
     channels = given.get("channels")
     if channels is not None:
@@ -114,7 +115,7 @@ def _check(rule, where):
     """The limits have to make sense together."""
     tile = rule["tile"]
     for low, high, what in ((rule["red_pct"], rule["amber_pct"], "the red limit (%)"),
-                            (rule["red_kpa"], rule["amber_kpa"], "the red limit (kPa)"),
+                            (rule["red_vac"], rule["amber_vac"], "the red limit (% vacuum)"),
                             (tile["good_red"], tile["good_amber"], "red for good picks"),
                             (tile["min_picks"], tile["window"], "the picks before a verdict")):
         if low > high:

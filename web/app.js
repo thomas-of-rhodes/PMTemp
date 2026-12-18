@@ -355,7 +355,7 @@ function buildLegend() {
     const d = document.createElement("div");
     d.className = "item";
     d.innerHTML = `<span class="sw" style="background:${COLORS[i % COLORS.length]}"></span>
-      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">kPa</span><span class="shift" id="ls${i}"></span>`;
+      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">vacuum</span><span class="shift" id="ls${i}"></span>`;
     d.querySelector(".name").textContent = name;
     el.appendChild(d);
   });
@@ -365,17 +365,28 @@ function buildLegend() {
     d.innerHTML = `<span class="dot" id="${id}" data-color="${color}"></span>${label}`;
     el.appendChild(d);
   }
-  lineBad = ""; lineTried = 0;
+  lineBad = ""; lineTried = 0; ambientNow = null; ambientTried = 0;
   showLine();
 }
+
+// Each channel's ambient, for % vacuum: the newest steady stretch with the vacuum off
+let ambientNow = null, ambientTried = 0;
+function trackAmbient() {
+  if (!rows.length || latestT - ambientTried < 1) return;
+  const found = findAmbient(ambientTried);
+  ambientTried = latestT;
+  if (found) ambientNow = found.levels;
+}
+axisAmbient = () => (ambientNow ? middle(ambientNow) : null);
 
 function updateLegend() {
   if (!rows.length) return;
   tryLine();
+  trackAmbient();
   const r = rows[rows.length - 1];
   channels.forEach((_, i) => {
     const el = document.getElementById(`lv${i}`);
-    if (el) el.textContent = (r[1 + i] + traceShift(i)).toFixed(1);
+    if (el) el.textContent = fmtVacuum(r[1 + i], ambientNow && ambientNow[i]);
   });
   for (const [id, v] of [["lvac", r[channels.length + 1]], ["lej", r[channels.length + 2]]]) {
     const el = document.getElementById(id);

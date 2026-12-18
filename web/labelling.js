@@ -79,9 +79,9 @@ function draw() {
       row.appendChild(b);
     } else if (!mine && b) b.remove();
   }
-  const fixed = value("unit") === "kpa";
+  const fixed = value("unit") === "vac";
   document.querySelectorAll(".u-pct").forEach((e) => e.classList.toggle("hidden", fixed));
-  document.querySelectorAll(".u-kpa").forEach((e) => e.classList.toggle("hidden", !fixed));
+  document.querySelectorAll(".u-vac").forEach((e) => e.classList.toggle("hidden", !fixed));
   $("#about").textContent = !sku ? "These apply to every SKU that has no rules of its own."
     : rules.skus[sku] ? "Marked fields are this SKU's own. Everything else follows the defaults."
       : "This SKU follows the defaults. Change anything below to give it rules of its own.";

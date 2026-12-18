@@ -35,11 +35,11 @@ def judge(rule, c, channels, plugged_before=None):
         level = "red" if pct < t["good_red"] else "amber" if pct < t["good_amber"] else None
         if level:
             why(level, f"{pct:.0f}% good, limit {t['good_red' if level == 'red' else 'good_amber']:g}%")
-        if c["best"] is not None:
+        if c["best_vac"] is not None:
             for level in ("red", "amber"):
                 limit = t[f"best_{level}"]
-                if limit and c["best"] < limit:
-                    why(level, f"best vacuum {c['best']:g} kPa, limit {limit:g}")
+                if limit and c["best_vac"] < limit:
+                    why(level, f"best vacuum {c['best_vac']:g}%, limit {limit:g}%")
                     break
         if t["plugged"] != "off" and plugged_before is not None:
             kinds = c["kinds"]

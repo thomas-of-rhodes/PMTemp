@@ -210,6 +210,11 @@ def opened(drops, best):
     return _steady(drops, lambda k: drops[k] < best * OPEN_PCT / 100, OPEN_KPA, OPEN_MIN_PICKS)
 
 
+def vacuum(drop, ambient):
+    """% vacuum: how far a pressure drop is from ambient (0) to a perfect vacuum (100)."""
+    return round(100 * drop / ambient, 1) if ambient and ambient > 0 else NAN
+
+
 def air_levels(n, air, best):
     """Each channel's open-air level over a run (kPa below ambient), or None where it couldn't be told: too few
     picks, or so deep that its cups must touch the product almost at once, so it isn't air at all."""
@@ -233,13 +238,15 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
 
     Also returns kinds as they were applied (critical, noncritical or ignore), and middle: what middle.suspect() made of it.
 
-    Returns best (the best drop, kPa), best_kpa and limit_kpa (as pressures), and for each
+    Returns best (the best drop, kPa), best_kpa and limit_kpa (as pressures, for drawing), ambient (kPa, and per channel
+    as ambients), best_vac and limit_vac (% vacuum: 0 at ambient, 100 a perfect vacuum, which is what people read), and for each
     pick: weak, very (weak), plugged (capped) and open (bit masks of channels), pct (flat; -1 if not measured),
     and colour: g(reen), a(mber), r(ed), p (nothing but capped channels) or n(ot measured).
     A pick with nothing counted but an open channel is red: nothing held it."""
     picks = len(drops) // n if n else 0
     good = sorted((d for d in drops if not math.isnan(d)), reverse=True)
-    out = {"best": None, "best_kpa": None, "limit_kpa": None, "weak": [0] * picks, "very": [0] * picks,
+    out = {"best": None, "best_kpa": None, "limit_kpa": None, "ambient": None, "ambients": [None] * n,
+           "best_vac": None, "limit_vac": None, "weak": [0] * picks, "very": [0] * picks,
            "plugged": [0] * picks, "open": [0] * picks, "pct": [-1] * (picks * n), "colour": ["n"] * picks,
            "kinds": ["critical" if k == "auto" else k for k in kinds], "middle": None, "air": [None] * n,
            "in_air": [0] * picks}
@@ -249,10 +256,14 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
     if air is not None and len(air) == len(drops):
         out["air"] = air_levels(n, air, best)
     ambient = median([d + h for d, h in zip(drops, held) if not math.isnan(d)])
-    fixed = rule["unit"] == "kpa"
-    amber, red = (rule["amber_kpa"], rule["red_kpa"]) if fixed else (rule["amber_pct"], rule["red_pct"])
-    out.update(best=round(best, 1), best_kpa=round(ambient - best, 1),
-               limit_kpa=round(ambient - (amber if fixed else best * amber / 100), 1))
+    fixed = rule["unit"] == "vac"
+    amber, red = (rule["amber_vac"], rule["red_vac"]) if fixed else (rule["amber_pct"], rule["red_pct"])
+    limit = ambient * amber / 100 if fixed else best * amber / 100     # kPa below ambient
+    out.update(best=round(best, 1), best_kpa=round(ambient - best, 1), limit_kpa=round(ambient - limit, 1),
+               ambient=round(ambient, 1), best_vac=vacuum(best, ambient), limit_vac=vacuum(limit, ambient))
+    for c in range(n):
+        levels = [d + h for d, h in zip(drops[c::n], held[c::n]) if not math.isnan(d)]
+        out["ambients"][c] = round(median(levels), 1) if levels else None
     pct = out["pct"]
     for i, d in enumerate(drops):
         if not math.isnan(d):
@@ -277,7 +288,7 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
             if (out["plugged"][k] | out["open"][k]) >> c & 1 or kinds[c] == "ignore":
                 continue
             counted += 1
-            value = drops[k * n + c] if fixed else pct[k * n + c]
+            value = vacuum(drops[k * n + c], drops[k * n + c] + held[k * n + c]) if fixed else pct[k * n + c]
             spare = kinds[c] == "noncritical"
             if value < amber:
                 weak |= 1 << c

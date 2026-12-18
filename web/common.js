@@ -26,6 +26,16 @@ function lookLikeTest(on) {     // true if it changed
 }
 const Y_MIN = 0, Y_MAX = 160;
 
+// What people read is % vacuum: 0 at ambient, 100 a perfect vacuum, from each channel's own ambient. The data stays in
+// kPa, as the ADC gives it; so do calibration and the pick trigger, which are about the sensors.
+let axisAmbient = () => null;  // kPa: the ambient the chart's axis is labelled from, once the page knows it
+const BLOWN_KPA = 5;           // this far above ambient is a blow-off, which has no % vacuum
+function fmtVacuum(p, ambient) {
+  if (p === null || p === undefined || !ambient) return "–";
+  if (p > ambient + BLOWN_KPA) return "blow-off";
+  return `${Math.max(0, Math.round(100 * (ambient - p) / ambient))}%`;
+}
+
 function pref(key, fallback) {
   try { return localStorage.getItem("pmtemp." + key) || fallback; } catch (e) { return fallback; }
 }
@@ -96,13 +106,19 @@ function drawGrid(g) {
   ctx.textBaseline = "middle";
   ctx.lineWidth = 1;
   for (const L of g.lanes) {
-    const step = L.h < 90 ? 50 : 20;
-    for (let p = Y_MIN; p <= Y_MAX; p += step) {
+    const A = axisAmbient(), step = L.h < 90 ? 50 : 20;
+    const ticks = A ? Array.from({ length: 100 / step + 1 }, (_, k) => [A * (1 - k * step / 100), `${k * step}%`])
+      : Array.from({ length: (Y_MAX - Y_MIN) / step + 1 }, (_, k) => [Y_MIN + k * step, String(Y_MIN + k * step)]);
+    for (const [p, text] of ticks) {
       const y = Math.round(yOf(L, p)) + 0.5;
       ctx.strokeStyle = cssVar("--grid");
       ctx.beginPath(); ctx.moveTo(g.padL, y); ctx.lineTo(g.padL + g.plotW, y); ctx.stroke();
       ctx.fillStyle = cssVar("--grid-label");
-      ctx.fillText(String(p), g.padL - 6, y);
+      ctx.fillText(text, g.padL - 6, y);
+    }
+    if (A && L === g.lanes[0]) {
+      ctx.fillStyle = cssVar("--grid-label");
+      ctx.fillText("blow-off", g.padL - 6, Math.round(yOf(L, A + 40)) + 0.5);
     }
     if (g.lanes.length > 1) {
       const c = L.chs[0];
@@ -117,7 +133,7 @@ function drawGrid(g) {
   ctx.rotate(-Math.PI / 2);
   ctx.textAlign = "center";
   ctx.fillStyle = cssVar("--grid-label");
-  ctx.fillText("kPa", 0, 0);
+  ctx.fillText(axisAmbient() ? "vacuum" : "kPa", 0, 0);
   ctx.restore();
 }
 

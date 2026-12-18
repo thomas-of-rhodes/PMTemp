@@ -769,7 +769,8 @@ class History:
                 "kinds": c["kinds"], "set_kinds": labelling.kinds(rule, r.channels), "rules": labelling.key(rule),
                 "middle": _middle_words(r.channels, c["middle"]), "plugged_channels": [r.channels[i] for i in often],
                 "open_channels": [r.channels[i] for i in gaps],
-                "best": c["best"], "best_kpa": c["best_kpa"], "limit_kpa": c["limit_kpa"]}
+                "best": c["best"], "best_kpa": c["best_kpa"], "limit_kpa": c["limit_kpa"], "ambient": c["ambient"],
+                "ambients": c["ambients"], "best_vac": c["best_vac"], "limit_vac": c["limit_vac"]}
 
     def runs(self, source=None):
         runs, waiting = self._runs(source)
@@ -792,8 +793,9 @@ class History:
             return {"run": None}
         c, n = self._classify([r])[r], len(r.channels)
         held = [None if h != h else round(h, 1) for h in r.join(lambda f: (f.held, n))]
+        vac = [None if d != d else measure.vacuum(d, d + h) for d, h in zip(r.join(lambda f: (f.drops, n)), held)]
         return {"run": self._summary(r, c), "t": list(r.picks()), "weak": c["weak"], "very": c["very"],
-                "plugged": c["plugged"], "open": c["open"], "colour": "".join(c["colour"]), "pct": c["pct"], "held": held}
+                "plugged": c["plugged"], "open": c["open"], "colour": "".join(c["colour"]), "pct": c["pct"], "held": held, "vac": vac}
 
     # -- single picks --
     def _robot(self, path):

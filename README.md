@@ -106,7 +106,12 @@ Colours are only what was measured: nothing is inferred about why.
 
 For each channel of each pick, PMTemp measures how far below ambient it was held, just before release. A channel is **weak**
 if that's under 80% of the best in the run. As it's relative to the run, a poor vacuum supply for a whole run shows as a
-poorer *best vacuum* in the run's heading, not as weak picks. Limits can be in kPa below ambient instead.
+poorer *best vacuum* in the run's heading, not as weak picks. Limits can be a fixed % vacuum instead.
+
+Vacuum is shown as **% vacuum**: 0% at ambient, 100% a perfect vacuum, worked out from each channel's own ambient (seal on a
+punnet about 70%, kiwi about 73%, salad bags about 45%, cups in open air 18 to 30%). "% of best" is something else: a channel
+compared with the best of the run. The data, the CSVs and the indexes stay in kPa as the ADC gives them; so do calibration,
+the pick trigger and the line-up, which are about the sensors.
 
 A **capped** channel (an ejector that isn't in use, with its line closed off) goes straight to full vacuum: within 75 ms, and
 equally deep, in at least 9 out of 10 of 20 picks in a row (or of a whole run of 10 to 19). Cups have to touch the product first, which
