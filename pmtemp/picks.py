@@ -58,6 +58,12 @@ AIR_MAX_PCT = 85           # an open-air level that's this much of the run's bes
 AIR_MIN_PICKS = 10
 UNLATCHED_SHARE = 0.8     # a channel that failed to latch on this share of picks has failed: its cup or hose
 
+# At rest every sensor feels the same air, so one that reads far from the others is wrong. Healthy ones stay within 3 kPa of
+# the others (every recording to December 2026); the sensors' own error margin is 5.5. PP6's third read 7 to 19 kPa high in
+# December 2026, and a PP16 one 7 kPa low in March 2026
+SENSOR_KPA = 6.0           # a channel's median at rest this far from the median of the others: unreliable sensor
+SENSOR_MIN = 3             # channels needed, to tell which one is off
+
 NAN = float("nan")
 
 
@@ -250,7 +256,7 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
            "best_vac": None, "limit_vac": None, "weak": [0] * picks, "very": [0] * picks,
            "plugged": [0] * picks, "open": [0] * picks, "pct": [-1] * (picks * n), "colour": ["n"] * picks,
            "kinds": ["critical" if k == "auto" else k for k in kinds], "middle": None, "air": [None] * n,
-           "unlatched": [0] * picks}
+           "unlatched": [0] * picks, "offset": [NAN] * (picks * n)}
     if not good:
         return out
     best = max(0.1, good[int(len(good) * 0.05)])   # not the very best, which may be a blip
@@ -282,6 +288,13 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
             out["kinds"][m["channel"]] = "noncritical"
     kinds = out["kinds"]
     for k in range(picks):
+        use = [c for c in range(n) if not (out["plugged"][k] | out["open"][k]) >> c & 1 and kinds[c] != "ignore"
+               and not math.isnan(drops[k * n + c])]
+        if len(use) >= SENSOR_MIN:
+            rest = {c: drops[k * n + c] + held[k * n + c] for c in use}
+            for c in use:
+                out["offset"][k * n + c] = round(rest[c] - median([rest[o] for o in use if o != c]), 2)
+    for k in range(picks):
         if pct[k * n] < 0:
             continue
         weak = very = against = counted = 0
@@ -306,6 +319,19 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
         out["weak"][k], out["very"][k] = weak, very
         out["colour"][k] = (("r" if out["open"][k] else "p") if not counted else "r" if very or against >= rule["red_count"]
                             else "a" if against else "g")
+    return out
+
+
+def sensors_off(n, offset, picks=None):
+    """{channel: how far it reads above (+) or below the others at rest, kPa} for the unreliable sensors, over these
+    picks (by number), or all of them. offset: from classify()."""
+    out = {}
+    for c in range(n):
+        values = [offset[k * n + c] for k in (range(len(offset) // n) if picks is None else picks) if not math.isnan(offset[k * n + c])]
+        if len(values) >= AIR_MIN_PICKS:
+            m = median(values)
+            if abs(m) > SENSOR_KPA:
+                out[c] = round(m, 1)
     return out
 
 

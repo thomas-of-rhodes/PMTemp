@@ -39,6 +39,7 @@ DEFAULT = {
         "plugged": "amber",   # a channel is capped that wasn't in this SKU's run before
         "open": "red",        # a channel is open: running with nothing on it (see picks.py)
         "latch": "red",       # consistent latch failure: a channel failed to latch on nearly every pick (see picks.py)
+        "sensor": "amber",    # unreliable sensor: a channel reads far from the others at rest (see picks.py)
         "fault": "red",       # the sensors can't be read
         "idle_min": 2,        # no picks for this long is idle, which has no colour
     },
@@ -104,7 +105,7 @@ def _clean_one(given):
             raise ValueError("Bad tile rules")
         out["tile"] = {}
         _numbers(tile, TILE_NUMBERS, out["tile"])
-        for key in ("plugged", "open", "latch", "fault"):
+        for key in ("plugged", "open", "latch", "sensor", "fault"):
             if key in tile:
                 if tile[key] not in LEVELS:
                     raise ValueError(f"Choose one of {', '.join(LEVELS)}")

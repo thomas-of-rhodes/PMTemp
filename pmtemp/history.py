@@ -771,11 +771,14 @@ class History:
         counted = [p for p, x in zip(c["unlatched"], c["colour"]) if x != "n"]
         unlatched = [i for i in range(n) if len(counted) >= measure.AIR_MIN_PICKS
                      and sum(p >> i & 1 for p in counted) >= measure.UNLATCHED_SHARE * len(counted)]
+        off = measure.sensors_off(n, c["offset"])
         return {"start": r.start, "end": r.last, "sku": r.sku, "picks": len(r), "channels": r.channels,
                 "simulated": r.simulated, "test": r.test is not None, "counts": counts, "colours": {x: c["colour"].count(x) for x in "garpn"},
                 "kinds": c["kinds"], "set_kinds": labelling.kinds(rule, r.channels), "rules": labelling.key(rule),
                 "middle": _middle_words(r.channels, c["middle"]), "plugged_channels": [r.channels[i] for i in often],
                 "open_channels": [r.channels[i] for i in gaps], "unlatched_channels": [r.channels[i] for i in unlatched],
+                # unreliable sensors, and how far each reads above (+) or below the others at rest, kPa
+                "unreliable_channels": [r.channels[i] for i in off], "sensor_kpa": [off.get(i) for i in range(n)],
                 "best": c["best"], "best_kpa": c["best_kpa"], "limit_kpa": c["limit_kpa"], "ambient": c["ambient"],
                 "ambients": c["ambients"], "best_vac": c["best_vac"], "limit_vac": c["limit_vac"],
                 # what each channel's own levels were in this run, as % vacuum: below the second, it failed to latch

@@ -355,7 +355,7 @@ function buildLegend() {
     const d = document.createElement("div");
     d.className = "item";
     d.innerHTML = `<span class="sw" style="background:${COLORS[i % COLORS.length]}"></span>
-      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">vacuum</span><span class="shift" id="ls${i}"></span>`;
+      <span class="name"></span><span class="val" id="lv${i}">–</span><span class="unit">vacuum</span><span class="shift" id="ls${i}"></span><span class="flag" id="lf${i}"></span>`;
     d.querySelector(".name").textContent = name;
     el.appendChild(d);
   });
@@ -415,6 +415,13 @@ async function pollStatus() {
   try {
     const st = await (await fetch("/api/status")).json();
     lastStatus = st;
+    const run = (st.tile && st.tile.run) || null;
+    channels.forEach((name, i) => {
+      const f = document.getElementById(`lf${i}`);
+      if (!f) return;
+      f.textContent = unreliable(run, name) ? "unreliable sensor" : "";
+      f.title = f.textContent ? sensorWords(run, name) : "";
+    });
     $("#pikpak").textContent = st.pikpak;
     document.title = `PMTemp · ${st.pikpak}`;
     viewCfg = st.view;

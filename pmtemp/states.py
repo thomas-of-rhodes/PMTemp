@@ -63,6 +63,11 @@ def fixed():
         {"name": "Consistent latch failure",
          "rule": f"A channel that failed to latch on {_g(p.UNLATCHED_SHARE * 100)}% of the picks the tile looks at (at least "
                  f"{p.AIR_MIN_PICKS}): a cup off, or a hose. Normal bag picks miss on up to about half."},
+        {"name": "Unreliable sensor",
+         "rule": f"At rest every sensor feels the same air. A channel whose median at rest, over at least {p.AIR_MIN_PICKS} picks, is "
+                 f"more than {_g(p.SENSOR_KPA)} kPa from the median of the others (healthy ones stay within 3). Needs "
+                 f"{p.SENSOR_MIN} channels in use, so it can tell which one is off. Still counted, as a pick is judged by how far "
+                 f"each channel falls from its own level, but its kPa and % vacuum are said to be unreliable wherever they're shown."},
         {"name": "Suspected secondary channel",
          "rule": f"On a triple pick, the channel feeding the middle cups. Found by when each channel touches, never by how weak "
                  f"it is: at least {middle.CLEAR_MS} ms after the next channel, last in at least "

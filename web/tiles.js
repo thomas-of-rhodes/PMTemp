@@ -223,6 +223,7 @@ function arrange() {
     if (s.plugged_channels.length) words.push(`suspected capped, not counted: ${s.plugged_channels.join(", ")}`);
     if ((s.open_channels || []).length) words.push(`OPEN, not counted (cap it or check its hose): ${s.open_channels.join(", ")}`);
     if ((s.unlatched_channels || []).length) words.push(`CONSISTENT LATCH FAILURE (check its cup and hose): ${s.unlatched_channels.join(", ")}`);
+    for (const name of s.unreliable_channels || []) words.push(sensorWords(s, name));
     const m = s.middle;
     if (m && m.applied && s.kinds[s.channels.indexOf(m.channel)] === "noncritical" && (s.set_kinds || [])[s.channels.indexOf(m.channel)] === "auto")
       words.push(`suspected secondary, not counted: ${m.channel} (middle cups: ${m.why})`);

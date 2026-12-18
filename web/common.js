@@ -30,6 +30,13 @@ const Y_MIN = 0, Y_MAX = 160;
 // kPa, as the ADC gives it; so do calibration and the pick trigger, which are about the sensors.
 let axisAmbient = () => null;  // kPa: the ambient the chart's axis is labelled from, once the page knows it
 const BLOWN_KPA = 5;           // this far above ambient is a blow-off, which has no % vacuum
+// An unreliable sensor (see picks.py): what to say beside its figures
+function sensorWords(s, name) {
+  const off = s && s.sensor_kpa ? s.sensor_kpa[s.channels.indexOf(name)] : null;
+  return `UNRELIABLE SENSOR: ${name}` + (off === null || off === undefined ? "" : ` reads ${Math.abs(off)} kPa ${off > 0 ? "above" : "below"} the others at rest, so its kPa and % vacuum are wrong`);
+}
+const unreliable = (s, name) => !!(s && (s.unreliable_channels || []).includes(name));
+
 function fmtVacuum(p, ambient) {
   if (p === null || p === undefined || !ambient) return "–";
   if (p > ambient + BLOWN_KPA) return "blow-off";

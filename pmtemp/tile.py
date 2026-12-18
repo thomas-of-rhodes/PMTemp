@@ -9,7 +9,7 @@ import time
 
 from . import labelling
 from .history import _classify_all
-from .picks import AIR_MIN_PICKS, UNLATCHED_SHARE
+from .picks import AIR_MIN_PICKS, UNLATCHED_SHARE, sensors_off
 from .workers import run
 
 LOOK_S = 4
@@ -63,6 +63,12 @@ def judge(rule, c, channels, plugged_before=None):
             for i, name in enumerate(channels):
                 if kinds[i] == "critical" and sum(p >> i & 1 for p in now) >= UNLATCHED_SHARE * len(now):
                     why(t["latch"], f"{name}: consistent latch failure, check its cup and hose")
+    if t["sensor"] != "off":
+        # Said however few picks, as soon as it's sure: it's about the data, not how picks went
+        looked = [k for k, x in enumerate(c["colour"]) if x in "gar"][-t["window"]:]
+        for i, off in sensors_off(len(channels), c["offset"], looked).items():
+            why(t["sensor"], f"{channels[i]}: unreliable sensor, reads {abs(off):g} kPa "
+                f"{'above' if off > 0 else 'below'} the others at rest")
     reasons.sort(key=lambda r: -RANK[r["level"]])
     return {"level": (reasons[0]["level"] if reasons else "green") if enough else reasons[0]["level"] if reasons else None,
             "reasons": reasons, "window": window}

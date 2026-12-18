@@ -439,7 +439,8 @@ function showDetails(r, ready) {
     const open = ok && (info.open || 0) >> c & 1, spare = weak && isSpare(name) && !(info.very >> c & 1);
     const unlatched = ok && (info.unlatched || 0) >> c & 1;
     el.className = "verdict" + ((weak && !spare) || open ? " weak" : "");
-    el.textContent = !ok ? "" : plug ? `suspected capped, not counted: held ${vacuumOf(info, c)}` : `${open ? "open, not counted: " : unlatched ? "failed to latch: " : spare ? "weak, secondary: " : weak ? "weak: " : ""}held ${vacuumOf(info, c)}, ${info.pct[c]}% of best`;
+    el.textContent = !ok ? "" : (plug ? `suspected capped, not counted: held ${vacuumOf(info, c)}` : `${open ? "open, not counted: " : unlatched ? "failed to latch: " : spare ? "weak, secondary: " : weak ? "weak: " : ""}held ${vacuumOf(info, c)}, ${info.pct[c]}% of best`)
+      + (unreliable(runSet && runSet.summary, name) ? " · unreliable sensor" : "");
   });
   $("#tl-day-label").textContent = new Date(pos * 1000)
     .toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
