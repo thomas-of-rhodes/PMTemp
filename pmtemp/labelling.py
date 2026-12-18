@@ -6,11 +6,11 @@ SKU can differ from it in any of them. Only the differences are stored:
 
     {"default": {...}, "skus": {"primafruit_kiwi_triplepick": {"amber_pct": 70, "tile": {...}}}}
 
-Every channel is a *critical circuit* unless told otherwise. A *secondary circuit* is one
+Every channel is a *critical channel* unless told otherwise. A *secondary channel* is one
 that's known to read badly without causing trouble, such as the line to the middle cups on a
 triple pick of tomatoes, which often sit on a perforation. Being weak doesn't count against a
-pick there, unless it nearly stops pulling. An *ignored* circuit never counts.
-In the rules a secondary circuit is called "noncritical", the word for it until December 2026.
+pick there, unless it nearly stops pulling. An *ignored* channel never counts.
+In the rules a secondary channel is called "noncritical", the word for it until December 2026.
 """
 import copy
 import json
@@ -26,7 +26,7 @@ DEFAULT = {
     "amber_kpa": 55,
     "red_kpa": 28,
     "red_count": 3,           # this many weak channels also make the pick red
-    "stop_pct": 20,           # a secondary circuit only counts under this (always a %)
+    "stop_pct": 20,           # a secondary channel only counts under this (always a %)
     "channels": {},           # name -> "noncritical" or "ignore"
     "tile": {
         "window": 50,         # the newest picks of the run that are looked at

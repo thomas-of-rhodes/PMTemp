@@ -16,7 +16,7 @@ capped nor with cups, such as one that should have been capped and wasn't. It ba
 all, and the same every time: under a fifth of the run's best (PP18, December 2026: 7%), where
 cups in the air still get about a third. It isn't counted in the pick's colour either, as
 every pick would be red, but unlike a capped one it's a fault: it wastes air, may starve the
-other circuits, and looks just like a hose come off its cups.
+other channels, and looks just like a hose come off its cups.
 """
 import collections
 import math

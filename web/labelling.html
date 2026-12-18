@@ -35,22 +35,22 @@
         <div class="lab-fields">
           <label data-f="unit"><span>Limits are</span>
             <select name="unit"><option value="pct">% of the run's best vacuum</option><option value="kpa">kPa below ambient, fixed</option></select></label>
-          <label data-f="amber_pct" class="u-pct"><span><i class="dot amber"></i>Weak: a circuit is under</span><b><input name="amber_pct" type="number" step="any"> %</b></label>
-          <label data-f="red_pct" class="u-pct"><span><i class="dot red"></i>Very weak: a circuit is under</span><b><input name="red_pct" type="number" step="any"> %</b></label>
-          <label data-f="amber_kpa" class="u-kpa"><span><i class="dot amber"></i>Weak: a circuit is under</span><b><input name="amber_kpa" type="number" step="any"> kPa</b></label>
-          <label data-f="red_kpa" class="u-kpa"><span><i class="dot red"></i>Very weak: a circuit is under</span><b><input name="red_kpa" type="number" step="any"> kPa</b></label>
-          <label data-f="red_count"><span><i class="dot red"></i>Also red: weak circuits in one pick, at least</span><b><input name="red_count" type="number" step="1"></b></label>
+          <label data-f="amber_pct" class="u-pct"><span><i class="dot amber"></i>Weak: a channel is under</span><b><input name="amber_pct" type="number" step="any"> %</b></label>
+          <label data-f="red_pct" class="u-pct"><span><i class="dot red"></i>Very weak: a channel is under</span><b><input name="red_pct" type="number" step="any"> %</b></label>
+          <label data-f="amber_kpa" class="u-kpa"><span><i class="dot amber"></i>Weak: a channel is under</span><b><input name="amber_kpa" type="number" step="any"> kPa</b></label>
+          <label data-f="red_kpa" class="u-kpa"><span><i class="dot red"></i>Very weak: a channel is under</span><b><input name="red_kpa" type="number" step="any"> kPa</b></label>
+          <label data-f="red_count"><span><i class="dot red"></i>Also red: weak channels in one pick, at least</span><b><input name="red_count" type="number" step="1"></b></label>
         </div>
-        <h3>Circuits</h3>
+        <h3>Channels</h3>
         <div class="table-wrap"><table id="circuits">
-          <thead><tr><th>Circuit</th><th>Treat as</th><th class="num">Weak in past runs</th><th></th></tr></thead><tbody></tbody>
+          <thead><tr><th>Channel</th><th>Treat as</th><th class="num">Weak in past runs</th><th></th></tr></thead><tbody></tbody>
         </table></div>
-        <p class="muted small"><b>Secondary circuit</b>: known to read badly without causing trouble, such as middle cups that sit on a
+        <p class="muted small"><b>Secondary channel</b>: known to read badly without causing trouble, such as middle cups that sit on a
           perforation. Being weak there doesn't count against the pick. <b>Ignored</b>: never counts at all.
-          A <b>capped</b> circuit, one that isn't in use, is found by itself and not counted. So is an <b>open</b> one: an ejector
+          A <b>capped</b> channel, one that isn't in use, is found by itself and not counted. So is an <b>open</b> one: an ejector
           running with nothing on its line, which barely pulls at all, the same every pick. That one is a fault: cap it, or check its hose.</p>
         <div class="lab-fields">
-          <label data-f="stop_pct"><span><i class="dot red"></i>A secondary circuit still makes a pick red under</span><b><input name="stop_pct" type="number" step="any"> %</b></label>
+          <label data-f="stop_pct"><span><i class="dot red"></i>A secondary channel still makes a pick red under</span><b><input name="stop_pct" type="number" step="any"> %</b></label>
         </div>
       </section>
 
@@ -64,9 +64,9 @@
           <label data-f="tile.good_red"><span><i class="dot red"></i>Good picks under</span><b><input name="tile.good_red" type="number" step="any"> %</b></label>
           <label data-f="tile.best_amber"><span><i class="dot amber"></i>Run's best vacuum under (blank: off)</span><b><input name="tile.best_amber" type="number" step="any"> kPa</b></label>
           <label data-f="tile.best_red"><span><i class="dot red"></i>Run's best vacuum under (blank: off)</span><b><input name="tile.best_red" type="number" step="any"> kPa</b></label>
-          <label data-f="tile.plugged"><span>A circuit is newly capped</span>
+          <label data-f="tile.plugged"><span>A channel is newly capped</span>
             <select name="tile.plugged"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>
-          <label data-f="tile.open"><span>A circuit is open (not capped, no cups)</span>
+          <label data-f="tile.open"><span>A channel is open (not capped, no cups)</span>
             <select name="tile.open"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>
           <label data-f="tile.fault"><span>The sensors can't be read</span>
             <select name="tile.fault"><option value="off">Off</option><option value="amber">Amber</option><option value="red">Red</option></select></label>

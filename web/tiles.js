@@ -39,7 +39,7 @@ function wordsOf(item) {
   return gaps ? `${words}, ${gaps} open` : words;
 }
 const badgeOf = (item) => (item.colour === "n" ? "?" : item.colour === "p" ? "P" : bits(item.weak) || "✓");
-// A secondary circuit, in the run on show: weak there doesn't count against a pick
+// A secondary channel, in the run on show: weak there doesn't count against a pick
 function isSpare(name) {
   const s = runSet && runSet.summary, c = s ? s.channels.indexOf(name) : -1;
   return c >= 0 && s.kinds[c] !== "critical";

@@ -128,8 +128,8 @@ the rules would do to recent runs before you save. *Copy* and *Paste* carry rule
 
 Every channel is one of:
 
-- **Critical circuit** (the default): a weak reading counts.
-- **Secondary circuit**: known to read badly on this SKU without causing trouble, such as a line whose cups often sit on a perforation. It
+- **Critical channel** (the default): a weak reading counts.
+- **Secondary channel**: known to read badly on this SKU without causing trouble, such as a line whose cups often sit on a perforation. It
   only counts if it nearly stops pulling (under 20%).
 - **Ignored**: never counts.
 

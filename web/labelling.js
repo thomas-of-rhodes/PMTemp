@@ -3,7 +3,7 @@
 // what differs from the defaults is stored, so a field is either inherited or its own.
 
 const $ = (sel) => document.querySelector(sel);
-const KIND_WORDS = { critical: "Critical circuit", noncritical: "Secondary circuit", ignore: "Ignored" };
+const KIND_WORDS = { critical: "Critical channel", noncritical: "Secondary channel", ignore: "Ignored" };
 let rules = null, saved = null, skus = {}, channels = [], sku = "", stats = {};
 
 const copyOf = (x) => JSON.parse(JSON.stringify(x));
