@@ -37,7 +37,7 @@ DEFAULT = {
         "best_amber": None,   # the run's best vacuum, kPa below ambient. None = not checked
         "best_red": None,
         "plugged": "amber",   # a channel is capped that wasn't in this SKU's run before
-        "open": "amber",      # a channel is open: running with nothing on it (see picks.py)
+        "open": "red",        # a channel is open: running with nothing on it (see picks.py)
         "fault": "red",       # the sensors can't be read
         "idle_min": 2,        # no picks for this long is idle, which has no colour
     },
