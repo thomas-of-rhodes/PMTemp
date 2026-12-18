@@ -119,6 +119,16 @@ not counted, as otherwise every pick would be red. But it's a fault: it wastes a
 (PP18, December 2026: pressure_3 open, pressure_2 and pressure_4 held 9% and 14% less). So the tile on PMT-Emperor turns amber, and
 says so, until it's capped. A hose come off its cups looks the same.
 
+A cup **in the air** never sealed on the product: it held no deeper than it was just after the vacuum came on (30 to 80 ms
+after the solenoid, before the cups touch), give or take 4 kPa. That's very weak, so the pick is red. Each channel's open-air
+level is the median over the run. On punnets the cups pull about a third of the best in the air, so the red limit catches them
+anyway. On salad bags they pull about 60%, as the film gives so little seal, and only this catches them (PP10, 2025: one
+channel in the air for a whole session). It needs solenoid data, and an early window that's flat, so it's off on a robot
+without it (PP18) and on channels whose cups touch at once. Secondary channels don't count it.
+
+On machines that blow the product off the cups, the pressure goes up to about 150 kPa after release. Ambient isn't taken while
+that's going on.
+
 Colours are worked out when you look, so changing a rule recolours old picks too. Kept picks hold on to the label they had.
 
 ## Labelling

@@ -136,7 +136,8 @@ def preview(engine, sku, given):
             jobs.append((len(r.channels), r.join(lambda f: (f.drops, len(f.channels))),
                          r.join(lambda f: (f.held, len(f.channels))),
                          r.join(lambda f: (f.full, len(f.channels))), rule, labelling.kinds(rule, r.channels),
-                         r.join(lambda f: (f.touch, len(f.channels))), r.sku))
+                         r.join(lambda f: (f.touch, len(f.channels))), r.sku,
+                         r.join(lambda f: (f.air, len(f.channels)))))
     answers = run(_classify_all, jobs) if jobs else []
     out, weak, seen = [], {}, {}
     plugged = None

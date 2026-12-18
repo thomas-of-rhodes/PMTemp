@@ -38,7 +38,8 @@ from .trigger import TriggerDetector
 from .workers import run
 
 NAME_TIME_RE = re.compile(r"(\d{4}-\d\d-\d\d)_(\d\d-\d\d)(?:-(\d\d))?(?!\d)")
-INDEX_VERSION = 4          # 4: when each channel touched (touch), for the middle cups
+INDEX_VERSION = 5          # 4: when each channel touched (touch), for the middle cups. 5: open-air level (air), for bags;
+                           # also ambient no longer taken during a blow-off
 RUN_GAP_S = 20 * 60       # no picks for this long ends a run
 SPAN_GAP_S = 2.0          # a jump in the rows longer than this is a break in the recording
 SAME_PICK_S = 0.005       # the same pick in two files can differ by a rounding error
@@ -74,6 +75,7 @@ class FileIndex:
         self.rows = self.size = 0
         self.picks = array("d")
         self.drops, self.held, self.full, self.touch = array("f"), array("f"), array("f"), array("f")
+        self.air = array("f")
         self.skus = []             # [(first pick, sku)]
         self.last_sku = None
         self.simulated = "_SIM_" in self.name
@@ -94,11 +96,14 @@ class FileIndex:
         self.held.extend(blank)
         self.full.extend(blank)
         self.touch.extend(blank)
+        self.air.extend(blank)
         self._stretches = None
         return len(self.picks) - 1
 
-    def set_result(self, i, drops, held, full, touch=None):
+    def set_result(self, i, drops, held, full, touch=None, air=None):
         n = len(self.channels)
+        if air is not None:
+            self.air[i * n:i * n + n] = array("f", air)
         if touch is not None:
             self.touch[i * n:i * n + n] = array("f", touch)
         self.drops[i * n:i * n + n] = array("f", drops)
@@ -115,7 +120,7 @@ class FileIndex:
         n = len(self.channels)
         c.rows, c.size, c.last_sku = self.rows, self.size, self.last_sku
         c.picks, c.drops, c.held = self.picks[:k], self.drops[:k * n], self.held[:k * n]
-        c.full, c.touch = self.full[:k * n], self.touch[:k * n]
+        c.full, c.touch, c.air = self.full[:k * n], self.touch[:k * n], self.air[:k * n]
         c.skus = [s for s in self.skus if s[0] < k]
         return c
 
@@ -155,7 +160,7 @@ class FileIndex:
         data = {"v": INDEX_VERSION, "size": self.size, "base": self.base, "spans": self.spans,
                 "channels": self.channels, "rows": self.rows, "sku": self.last_sku, "skus": self.skus,
                 "picks": list(self.picks), "drops": numbers(self.drops), "held": numbers(self.held),
-                "full": numbers(self.full), "touch": numbers(self.touch)}
+                "full": numbers(self.full), "touch": numbers(self.touch), "air": numbers(self.air)}
         tmp = f"{index_path(self.path)}.{uuid.uuid4().hex[:6]}.tmp"
         with open(tmp, "w") as f:
             json.dump(data, f)
@@ -175,8 +180,9 @@ class FileIndex:
             c.rows, c.size, c.last_sku = d["rows"], size, d["sku"]
             c.skus = [tuple(s) for s in d["skus"]]
             c.picks, c.drops, c.held = array("d", d["picks"]), numbers(d["drops"]), numbers(d["held"])
-            c.full, c.touch = numbers(d["full"]), numbers(d["touch"])
-            return c if len(c.drops) == len(c.held) == len(c.full) == len(c.touch) == len(c.picks) * len(c.channels) else None
+            c.full, c.touch, c.air = numbers(d["full"]), numbers(d["touch"]), numbers(d["air"])
+            return c if (len(c.drops) == len(c.held) == len(c.full) == len(c.touch) == len(c.air)
+                         == len(c.picks) * len(c.channels)) else None
         except (OSError, ValueError, KeyError, TypeError):
             return None
 
@@ -722,7 +728,8 @@ class History:
                 out[r] = hit
             else:
                 jobs.append((r, (n, drops, r.join(lambda f: (f.held, n)), r.join(lambda f: (f.full, n)), rule,
-                                 labelling.kinds(rule, r.channels), r.join(lambda f: (f.touch, n)), r.sku)))
+                                 labelling.kinds(rule, r.channels), r.join(lambda f: (f.touch, n)), r.sku,
+                                 r.join(lambda f: (f.air, n)))))
         if jobs:
             for (r, _), answer in zip(jobs, run(_classify_all, [args for _, args in jobs])):
                 # An earlier answer for this run, from when it was shorter, is no use now

@@ -47,6 +47,16 @@ OPEN_MIN_PICKS = 5         # ...or a whole run of at least this many: it's unlik
 BUILT_KPA = 35             # touch_ms: this far below ambient is a real vacuum, not cups in open air...
 OPEN_AIR_KPA = 20          # ...which sit about this far below it
 
+BLOWN_KPA = 5.0            # above ambient by this much is a blow-off, so it's no time to measure ambient...
+AMBIENT_MAX_KPA = 125.0    # ...and nor is anything above this (as in trigger.py)
+AMBIENT_RETRY = 3          # but after this many picks in a row that couldn't, ambient has really gone up
+
+AIR_FROM_S, AIR_TO_S = 0.03, 0.08   # in air: this long after the vacuum solenoid comes on, the cups haven't touched yet...
+AIR_FLAT_KPA = 5.0         # ...if it's as flat as this. Without solenoid data a pick starts already on its way down
+AIR_KPA = 4.0              # a cup that holds no deeper than its open-air level and this much has no seal
+AIR_MAX_PCT = 85           # an open-air level that's this much of the run's best is the cups touching early, not air
+AIR_MIN_PICKS = 10
+
 NAN = float("nan")
 
 
@@ -67,17 +77,20 @@ class PickMeter:
         self.rows = []
         self.lead = []                      # what came just before it
         self.released = None                # set by feed() when a pick that counts lets go: its key
+        self.refused = 0                    # picks in a row whose ambient looked too high
+        self.by_solenoid = False            # the pick under way started when the vacuum solenoid came on
 
     def feed(self, t, pressures, vac, key=None):
-        """key: not None when a pick starts at this sample. Returns [(key, (drops, held, full, touch))]."""
+        """key: not None when a pick starts at this sample. Returns [(key, (drops, held, full, touch, air))]."""
         done, self.released = [], None
         if key is not None:
             done = self.flush()
             before = [p for s, p in self.recent if t - AMBIENT_S <= s <= t - AMBIENT_SKIP_S]
             if before and len(before[0]) == len(pressures):
-                self.ambient = [median(c) for c in zip(*before)]
+                self._ambient([median(c) for c in zip(*before)], [p for _, p in self.recent])
             if self.ambient and len(self.ambient) == len(pressures):
                 self.key, self.start, self.rows, self.lead = key, t, [], list(self.recent)
+                self.by_solenoid = vac == 1
         if self.key is not None:
             if len(pressures) != len(self.ambient) or t - self.start > MAX_HOLD_S:
                 done += self.flush()
@@ -91,6 +104,22 @@ class PickMeter:
         while self.recent[0][0] < t - AMBIENT_S:
             self.recent.popleft()
         return done
+
+    def _ambient(self, level, recent):
+        """Take level as ambient, unless a blow-off was still going: on a machine that blows the product off
+        the cups, the next pick can start before the pressure is back down."""
+        same = self.ambient is not None and len(self.ambient) == len(level)
+        blown = (any(a > AMBIENT_MAX_KPA for a in level)
+                 or any(p > a + BLOWN_KPA for row in recent if len(row) == len(level) for p, a in zip(row, level))
+                 or same and any(a > b + BLOWN_KPA for a, b in zip(level, self.ambient)))
+        if not blown:
+            self.ambient, self.refused = level, 0
+            return
+        self.refused += 1
+        if not same:
+            self.ambient = None             # nothing to go on: better not measured than measured from a blow-off
+        if self.refused > AMBIENT_RETRY and not any(a > AMBIENT_MAX_KPA for a in level):
+            self.ambient, self.refused = level, 0   # it's been like this for a while: it's the new ambient
 
     def _released(self, t, pressures, vac):
         if vac is not None:
@@ -108,11 +137,14 @@ class PickMeter:
         end = rows[-1][0]
         held = [p for t, p in rows if end - HELD_FROM_S <= t <= end - HELD_TO_S] or [p for _, p in rows[-3:]]
         held = [median(c) for c in zip(*held)]
+        early = [p for t, p in rows if AIR_FROM_S <= t - self.start <= AIR_TO_S] if self.by_solenoid else []
+        air = [round(a - median(c), 2) if max(c) - min(c) <= AIR_FLAT_KPA else NAN
+               for a, c in zip(self.ambient, zip(*early))] if early else [NAN] * len(held)
         rows = self.lead + rows
         times = [t for t, _ in rows]
         full = [time_to_full(times, [p[c] for _, p in rows], a) for c, a in enumerate(self.ambient)]
         touch = [touch_ms(times, [p[c] for _, p in rows], a) for c, a in enumerate(self.ambient)]
-        return [(key, ([round(a - h, 2) for a, h in zip(self.ambient, held)], [round(h, 2) for h in held], full, touch))]
+        return [(key, ([round(a - h, 2) for a, h in zip(self.ambient, held)], [round(h, 2) for h in held], full, touch, air))]
 
 
 def _falls_to(times, values, i, level):
@@ -178,8 +210,24 @@ def opened(drops, best):
     return _steady(drops, lambda k: drops[k] < best * OPEN_PCT / 100, OPEN_KPA, OPEN_MIN_PICKS)
 
 
-def classify(n, drops, held, full, rule, kinds, touch=None, sku=None):
-    """Label the picks of one run. drops, held, full and touch are flat: n channels per pick, NaN if not measured.
+def air_levels(n, air, best):
+    """Each channel's open-air level over a run (kPa below ambient), or None where it couldn't be told: too few
+    picks, or so deep that its cups must touch the product almost at once, so it isn't air at all."""
+    out = []
+    for c in range(n):
+        values = [a for a in air[c::n] if not math.isnan(a)]
+        level = median(values) if len(values) >= AIR_MIN_PICKS else None
+        out.append(round(level, 1) if level is not None and 0 < level < best * AIR_MAX_PCT / 100 else None)
+    return out
+
+
+def classify(n, drops, held, full, rule, kinds, touch=None, sku=None, air=None):
+    """Label the picks of one run. drops, held, full, touch and air are flat: n channels per pick, NaN if not measured.
+
+    air is how deep each channel was just after the vacuum came on, before its cups touched. A channel that held
+    no deeper than that (give or take AIR_KPA) never sealed: its cups were in the air. That's very weak, however
+    it compares with the best. On punnets the cups pull a third of the best in the air, so the red limit
+    catches them anyway; on bags they pull 60%, as the film gives so little seal (PP10, 2025).
     rule: see labelling.py. kinds: "auto", "critical", "noncritical" or "ignore" for each channel, as set by a person.
     An "auto" one is critical, unless it's the suspected secondary channel (middle.py), which needs touch and the SKU.
 
@@ -193,10 +241,13 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None):
     good = sorted((d for d in drops if not math.isnan(d)), reverse=True)
     out = {"best": None, "best_kpa": None, "limit_kpa": None, "weak": [0] * picks, "very": [0] * picks,
            "plugged": [0] * picks, "open": [0] * picks, "pct": [-1] * (picks * n), "colour": ["n"] * picks,
-           "kinds": ["critical" if k == "auto" else k for k in kinds], "middle": None}
+           "kinds": ["critical" if k == "auto" else k for k in kinds], "middle": None, "air": [None] * n,
+           "in_air": [0] * picks}
     if not good:
         return out
     best = max(0.1, good[int(len(good) * 0.05)])   # not the very best, which may be a blip
+    if air is not None and len(air) == len(drops):
+        out["air"] = air_levels(n, air, best)
     ambient = median([d + h for d, h in zip(drops, held) if not math.isnan(d)])
     fixed = rule["unit"] == "kpa"
     amber, red = (rule["amber_kpa"], rule["red_kpa"]) if fixed else (rule["amber_pct"], rule["red_pct"])
@@ -232,6 +283,13 @@ def classify(n, drops, held, full, rule, kinds, touch=None, sku=None):
                 weak |= 1 << c
                 against += not spare
             if pct[k * n + c] < rule["stop_pct"] if spare else value < red:
+                very |= 1 << c
+            level = out["air"][c]
+            if not spare and level is not None and drops[k * n + c] <= level + AIR_KPA:
+                out["in_air"][k] |= 1 << c
+                if not weak >> c & 1:
+                    weak |= 1 << c
+                    against += 1
                 very |= 1 << c
         out["weak"][k], out["very"][k] = weak, very
         out["colour"][k] = (("r" if out["open"][k] else "p") if not counted else "r" if very or against >= rule["red_count"]
