@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<!-- PMTemp: green. EmperorLive, Review and Settings are purple, and EmperorLabs orange, in pmt-emperor. Drawn on a 4-unit grid, so it's sharp at 16 px -->
+<rect width="64" height="64" rx="12" fill="#0b7a53"/>
+<g fill="none" stroke="#fff" stroke-width="4">
+<path d="M6 36V10H14V22H6M48 10H60M54 10V36"/>
+<path d="M4 46H14C20 46 18 54 24 54H42C48 54 46 46 52 46H60" stroke="#8ff5c8"/>
+</g>
+<path fill="#fff" d="M24 36V8H28.5L34 17 39.5 8H44V36H40V16L34 26 28 16V36Z"/>
+</svg>
