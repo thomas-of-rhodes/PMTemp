@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 <!-- PMTemp: green. In pmt-emperor, EmperorLabs is orange and the rest purple. "pmt" in one stroke, like a pressure trace, and the bar of the t -->
 <rect width="64" height="64" rx="12" fill="#0b7a53"/>
-<path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M2 40H5C8 40 9 30 10 22V54V30C11 20 21 20 21 30C21 39 14 41 10 39C18 43 24 38 25 23V40V31C26 21 33.5 21 33.5 29V40V31C34.5 21 42 21 42 29V36C42 41 47 41 49 36C51 31 52 20 52 9V35C52 40 54 40 57 40H62M46 20H59"/>
+<path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M-4 40H5C8 40 9 30 10 22V54V30C11 20 21 20 21 30C21 39 14 41 10 39C18 43 24 38 25 23V40V31C26 21 33.5 21 33.5 29V40V31C34.5 21 42 21 42 29V36C42 41 47 41 49 36C51 31 52 20 52 9V35C52 40 54 40 57 40H68M46 20H59"/>
 </svg>
